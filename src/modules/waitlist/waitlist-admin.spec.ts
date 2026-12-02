@@ -23,6 +23,15 @@ describe('the admin waitlist', () => {
     expect(resolveConsoleCell('DELETE', normalisePath('/api/admin/waitlist/bots'))).toEqual({ resource: 'customers', action: 'delete' });
   });
 
+  it('filters by referral link only when the code is a plain one', () => {
+    expect((waitlistFilter({ ref: ' Amaka ' }) as any).$and).toContainEqual({ ref: 'amaka' });
+    expect((waitlistFilter({ ref: '{"$ne":1}' }) as any).$and).toHaveLength(1);
+  });
+
+  it('counts sign-ups per link as a customers view', () => {
+    expect(resolveConsoleCell('GET', normalisePath('/api/admin/waitlist/links'))).toEqual({ resource: 'customers', action: 'view' });
+  });
+
   it('pages within limits', () => {
     expect(waitlistPaging({})).toEqual({ page: 1, size: 25, skip: 0 });
     expect(waitlistPaging({ page: 3, size: 500 })).toEqual({ page: 3, size: 100, skip: 200 });
@@ -41,7 +50,8 @@ describe('the admin waitlist', () => {
     const row = csv.split('\r\n')[1];
     expect(row).toContain(`"'=HYPERLINK(""x"")"`);
     expect(row).toContain('"Adire, Ltd"');
-    expect(row.endsWith('2026-11-01,yes')).toBe(true);
+    expect(row.endsWith('2026-11-01,yes,')).toBe(true);
+    expect(csv.split('\r\n')[0].endsWith(',Signed up,Link')).toBe(true);
   });
 
   it('is a customers page in the console permission grid', () => {
