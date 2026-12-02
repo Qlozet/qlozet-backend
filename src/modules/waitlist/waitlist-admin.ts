@@ -2,6 +2,7 @@
 // rules are testable without Mongo.
 
 import { BOT_FILTER } from './waitlist-bot';
+import { normaliseRef } from './waitlist-ref';
 
 export type WaitlistTypeFilter = 'all' | 'customer' | 'vendor';
 
@@ -10,6 +11,8 @@ export interface WaitlistQuery {
   search?: string;
   /** 'people' (default) hides likely bots; 'bots' shows only them. */
   show?: string;
+  /** Only people who came in on this referral link. */
+  ref?: string;
   page?: number;
   size?: number;
 }
@@ -30,6 +33,8 @@ export function botScope(show?: string): Record<string, unknown> {
 export function waitlistFilter(q: WaitlistQuery): Record<string, unknown> {
   const and: Record<string, unknown>[] = [botScope(q.show)];
   if (q.type === 'customer' || q.type === 'vendor') and.push({ type: q.type });
+  const ref = normaliseRef(q.ref);
+  if (ref) and.push({ ref });
   const search = String(q.search ?? '').trim();
   if (search) {
     const rx = new RegExp(escapeRegex(search), 'i');
@@ -63,6 +68,7 @@ export interface WaitlistRow {
   businessName?: string | null;
   businessType?: string | null;
   createdAt?: Date | string | null;
+  ref?: string | null;
   signed_up: boolean;
   likely_bot?: boolean;
 }
@@ -76,6 +82,7 @@ const CSV_COLUMNS: [string, (r: WaitlistRow) => unknown][] = [
   ['Business type', (r) => r.businessType],
   ['Joined', (r) => (r.createdAt ? new Date(r.createdAt).toISOString().slice(0, 10) : '')],
   ['Signed up', (r) => (r.signed_up ? 'yes' : 'no')],
+  ['Link', (r) => r.ref],
 ];
 
 function csvCell(v: unknown): string {

@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsEmail, IsNotEmpty, IsNumber, IsOptional, IsString } from 'class-validator';
+import { IsEmail, IsNotEmpty, IsNumber, IsOptional, IsString, MaxLength } from 'class-validator';
 
 /** Bot checks the landing form sends (waitlist-bot.ts). */
 class BotSignalsDto {
@@ -12,6 +12,16 @@ class BotSignalsDto {
   @IsOptional()
   @IsNumber()
   form_ms?: number;
+
+  @ApiProperty({
+    required: false,
+    example: 'amaka',
+    description: 'Referral code from the link they came in on (?ref=). Not a plain code: ignored.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  ref?: string;
 }
 
 export class CustomerWaitlistDto extends BotSignalsDto {

@@ -8,6 +8,7 @@ import {
   type WaitlistRow,
 } from './waitlist-admin';
 import { BOT_FILTER, botJoinReason, looksLikeBot } from './waitlist-bot';
+import { normaliseRef, summariseRefs } from './waitlist-ref';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -41,6 +42,7 @@ export class WaitlistService {
       businessName: r.businessName ?? null,
       businessType: r.businessType ?? null,
       createdAt: r.createdAt ?? null,
+      ref: r.ref ?? null,
       signed_up: have.has(signedUpKey(r.email, r.type)),
       likely_bot: looksLikeBot(r),
     }));
@@ -76,6 +78,14 @@ export class WaitlistService {
     return waitlistCsv(await this.withSignedUp(rows));
   }
 
+  /** Sign-ups per referral link (waitlist-ref.ts), people and bots apart. */
+  async adminRefs() {
+    const rows = await this.waitlistModel
+      .find({ ref: { $type: 'string' } }, { type: 1, email: 1, fullName: 1, ref: 1, createdAt: 1 })
+      .lean();
+    return { data: summariseRefs(await this.withSignedUp(rows)) };
+  }
+
   /** Delete every likely-bot entry (waitlist-bot.ts). People are never touched. */
   async adminDeleteBots(): Promise<{ deleted: number }> {
     const res = await this.waitlistModel.deleteMany(BOT_FILTER);
@@ -105,6 +115,7 @@ export class WaitlistService {
         type: WaitlistType.CUSTOMER,
         fullName: dto.fullName,
         email: dto.email,
+        ref: normaliseRef(dto.ref) ?? undefined,
       });
 
       return { message: 'Successfully joined the customer waitlist!' };
@@ -131,6 +142,7 @@ export class WaitlistService {
         businessName: dto.businessName,
         phoneNumber: dto.phoneNumber,
         businessType: dto.businessType,
+        ref: normaliseRef(dto.ref) ?? undefined,
       });
 
       return { message: 'Successfully joined the vendor waitlist!' };
