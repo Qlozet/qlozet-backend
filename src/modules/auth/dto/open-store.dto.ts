@@ -6,6 +6,7 @@ import {
   IsPhoneNumber,
   IsString,
   Length,
+  MaxLength,
   MinLength,
 } from 'class-validator';
 
@@ -33,6 +34,15 @@ export class OpenStoreDto {
   @Transform(phoneTransform)
   @IsPhoneNumber(undefined, { message: PHONE_MESSAGE })
   phone_number?: string;
+
+  @ApiPropertyOptional({
+    example: 'amaka',
+    description: 'Referral code from the link they came in on (?ref=). Defaults to the one on the shopping account; not a plain code: ignored.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  ref?: string;
 }
 
 /** A signed-in store account opening a store of its own. */

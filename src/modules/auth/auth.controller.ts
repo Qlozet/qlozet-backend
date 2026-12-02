@@ -211,7 +211,7 @@ export class AuthController {
       'account on first use. Returns the same token pair as a password login.',
   })
   async loginWithGoogle(@Body() dto: GoogleLoginDto) {
-    return this.authService.loginWithGoogle(dto.id_token);
+    return this.authService.loginWithGoogle(dto.id_token, dto.ref);
   }
 
   // ✅ Verify Email

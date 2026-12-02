@@ -29,6 +29,22 @@ describe('waitlist referral links', () => {
       signed_up: 1,
       likely_bots: 1,
       last_joined: '2026-12-02T08:00:00Z',
+      shopper_accounts: 0,
+      store_accounts: 0,
     });
+  });
+
+  it('counts accounts made through a link, even with nobody on the waitlist from it', () => {
+    const out = summariseRefs(
+      [{ ref: 'tolu', type: 'customer', signed_up: false }],
+      [
+        { ref: 'ada', type: 'vendor', count: 3 },
+        { ref: 'ada', type: 'customer', count: 2 },
+        { ref: 'tolu', type: 'customer', count: 1 },
+      ],
+    );
+    expect(out.map((r) => r.ref)).toEqual(['ada', 'tolu']);
+    expect(out[0]).toMatchObject({ people: 0, shopper_accounts: 2, store_accounts: 3 });
+    expect(out[1]).toMatchObject({ people: 1, shopper_accounts: 1, store_accounts: 0 });
   });
 });

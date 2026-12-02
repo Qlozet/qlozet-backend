@@ -52,6 +52,7 @@ import {
   NotificationType,
 } from '../notifications/schemas/notification.schema';
 import { LINKABLE_TYPES } from './linked-accounts';
+import { normaliseRef } from '../waitlist/waitlist-ref';
 
 /** A verification code works for 30 minutes. */
 const VERIFY_CODE_TTL_MS = 30 * 60 * 1000;
@@ -92,6 +93,23 @@ export class AuthService {
    * because one email shares one password. A Google-only shopper (no
    * password) goes through the usual emailed code.
    */
+  /**
+   * Keep the referral link a new account came in on (waitlist-ref.ts), once.
+   * Never blocks a sign-up: a bad code is ignored and a failure only logged.
+   */
+  private async stampSignupRef(userId: unknown, raw: unknown): Promise<void> {
+    const code = normaliseRef(raw);
+    if (!code) return;
+    try {
+      await this.userModel.updateOne(
+        { _id: userId, signup_ref: { $exists: false } },
+        { $set: { signup_ref: code } },
+      );
+    } catch (e) {
+      this.logger.warn(`Could not keep signup ref ${code}: ${e?.message}`);
+    }
+  }
+
   async registerVendor(data: VendorRegisterDto) {
     const {
       personal_name,
@@ -104,6 +122,7 @@ export class AuthService {
       display_picture_url,
       business_logo_url,
       cover_image_url,
+      ref,
       ...businessData
     } = data;
 
@@ -192,6 +211,7 @@ export class AuthService {
 
     if (otp) await this.sendVerificationEmail(vendorUser, otp);
     this.notifyNewVendor(business);
+    await this.stampSignupRef(vendorUser._id, ref);
 
     if (linked) {
       this.sendWelcomeEmail(vendorUser, business).catch(() => {});
@@ -224,7 +244,12 @@ export class AuthService {
    */
   async openStoreForCustomer(
     userId: string,
-    dto: { business_name: string; password?: string; phone_number?: string },
+    dto: {
+      business_name: string;
+      password?: string;
+      phone_number?: string;
+      ref?: string;
+    },
   ) {
     const shopper = await this.userModel
       .findById(userId)
@@ -289,6 +314,8 @@ export class AuthService {
     });
 
     this.notifyNewVendor(business);
+    // The store came from this shopper, so it counts for their link too.
+    await this.stampSignupRef(user._id, dto.ref ?? shopper.signup_ref);
     this.sendWelcomeEmail(user, business).catch(() => {});
 
     const vendorUrl =
@@ -714,8 +741,15 @@ export class AuthService {
     data: { user: any };
     message: string;
   }> {
-    const { full_name, email, phone_number, password, dob, ...customerData } =
-      data;
+    const {
+      full_name,
+      email,
+      phone_number,
+      password,
+      dob,
+      ref,
+      ...customerData
+    } = data;
 
     // Only other SHOPPING accounts and staff block the email; a store owner
     // gets a shopping account by signing in on the shop (linked-accounts.ts).
@@ -785,6 +819,7 @@ export class AuthService {
       await this.provisionCustomer(newUser._id as Types.ObjectId, session);
 
       await session.commitTransaction();
+      await this.stampSignupRef(newUser._id, ref);
 
       await this.sendVerificationEmail(newUser, otp);
 
@@ -1681,7 +1716,7 @@ export class AuthService {
    * the audience check an attacker could present a valid Google token issued
    * to some other app.
    */
-  async loginWithGoogle(idToken: string) {
+  async loginWithGoogle(idToken: string, ref?: string) {
     const clientId = process.env.GOOGLE_CLIENT_ID;
     if (!clientId) {
       this.logger.error('GOOGLE_CLIENT_ID is not configured');
@@ -1796,6 +1831,7 @@ export class AuthService {
 
       await this.provisionCustomer(newUser._id as Types.ObjectId, session);
       await session.commitTransaction();
+      await this.stampSignupRef(newUser._id, ref);
 
       const token = await this.generateToken({
         id: newUser._id,
