@@ -8,8 +8,16 @@ import {
   type WaitlistRow,
 } from './waitlist-admin';
 import { BOT_FILTER, botJoinReason, looksLikeBot } from './waitlist-bot';
-import { normaliseRef, summariseRefs } from './waitlist-ref';
-import { Injectable, Logger } from '@nestjs/common';
+import { codeFromName, isPaused, normaliseRef, summariseRefs, type RefPause } from './waitlist-ref';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import { ReferralLink, ReferralLinkDocument, ReferralLinkTarget } from './schema/referral-link.schema';
+import { CreateReferralLinkDto, UpdateReferralLinkDto } from './dto/referral-link.dto';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { Waitlist, WaitlistDocument, WaitlistType } from './schema/waitlist.schema';
@@ -22,6 +30,7 @@ export class WaitlistService {
   constructor(
     @InjectModel(Waitlist.name) private waitlistModel: Model<WaitlistDocument>,
     @InjectModel(User.name) private userModel: Model<User>,
+    @InjectModel(ReferralLink.name) private referralLinkModel: Model<ReferralLinkDocument>,
   ) {}
 
   // ── Admin console ──────────────────────────────────────────
@@ -80,21 +89,96 @@ export class WaitlistService {
 
   /** Sign-ups per referral link (waitlist-ref.ts), people and bots apart. */
   async adminRefs() {
-    const [rows, accounts] = await Promise.all([
+    const [rows, accounts, links] = await Promise.all([
       this.waitlistModel
         .find({ ref: { $type: 'string' } }, { type: 1, email: 1, fullName: 1, ref: 1, createdAt: 1 })
         .lean(),
-      this.userModel.aggregate<{ _id: { ref: string; type: string }; count: number }>([
-        { $match: { signup_ref: { $type: 'string' }, type: { $in: ['customer', 'vendor'] } } },
-        { $group: { _id: { ref: '$signup_ref', type: '$type' }, count: { $sum: 1 } } },
-      ]),
+      this.userModel
+        .find(
+          { signup_ref: { $type: 'string' }, type: { $in: ['customer', 'vendor'] } },
+          { signup_ref: 1, type: 1, createdAt: 1 },
+        )
+        .lean<{ signup_ref: string; type: string; createdAt?: Date }[]>(),
+      this.referralLinkModel.find().lean(),
     ]);
+    const byCode = new Map(links.map((l) => [l.code, l]));
+    const pauses = new Map<string, RefPause[]>(links.map((l) => [l.code, l.pauses ?? []]));
+    const counts = summariseRefs(
+      await this.withSignedUp(rows),
+      accounts.map((a) => ({ ref: a.signup_ref, type: a.type, createdAt: a.createdAt })),
+      pauses,
+      links.map((l) => l.code),
+    );
+    return { data: counts.map((c) => this.linkRow(c, byCode.get(c.ref))) };
+  }
+
+  /** A row of the Referral links table: counts plus the saved link, if any. */
+  private linkRow<T extends { ref: string }>(counts: T, link?: any) {
     return {
-      data: summariseRefs(
-        await this.withSignedUp(rows),
-        accounts.map((a) => ({ ref: a._id.ref, type: a._id.type, count: a.count })),
-      ),
+      ...counts,
+      saved: !!link,
+      name: link?.name ?? null,
+      target: link?.target ?? ReferralLinkTarget.CUSTOMER,
+      note: link?.note ?? '',
+      paused: isPaused(link?.pauses),
+      created_by_name: link?.created_by_name || null,
+      created_at: link?.createdAt ?? null,
     };
+  }
+
+  /** Save an influencer's link. The code must be free; it is made from the name when left out. */
+  async adminCreateLink(dto: CreateReferralLinkDto, staffId?: string) {
+    const name = String(dto.name ?? '').trim();
+    if (!name) throw new BadRequestException('Enter who the link is for.');
+    const code = dto.code?.trim() ? normaliseRef(dto.code) : codeFromName(name);
+    if (!code) {
+      throw new BadRequestException(
+        'The code needs 2 to 40 letters or numbers (dashes and underscores are fine), starting with a letter or number.',
+      );
+    }
+    const taken = await this.referralLinkModel.findOne({ code }).lean();
+    if (taken) {
+      throw new ConflictException(`The code "${code}" is already the link for ${taken.name}. Pick another.`);
+    }
+    const staff = staffId
+      ? await this.userModel.findById(staffId, { full_name: 1 }).lean<{ full_name?: string }>()
+      : null;
+    try {
+      const link = await this.referralLinkModel.create({
+        code,
+        name,
+        target: dto.target ?? ReferralLinkTarget.CUSTOMER,
+        note: dto.note?.trim() ?? '',
+        created_by: staffId,
+        created_by_name: staff?.full_name ?? '',
+      });
+      return { data: link.toObject() };
+    } catch (e: any) {
+      if (e?.code === 11000) throw new ConflictException(`The code "${code}" is already taken. Pick another.`);
+      throw e;
+    }
+  }
+
+  /** Rename, retarget, note, or pause / start again. Pausing keeps past counts. */
+  async adminUpdateLink(rawCode: string, dto: UpdateReferralLinkDto) {
+    const code = normaliseRef(rawCode);
+    const link = code ? await this.referralLinkModel.findOne({ code }) : null;
+    if (!link) throw new NotFoundException('That link is not saved.');
+    if (dto.name !== undefined) link.name = dto.name.trim();
+    if (dto.target !== undefined) link.target = dto.target;
+    if (dto.note !== undefined) link.note = dto.note.trim();
+    if (dto.paused !== undefined && dto.paused !== isPaused(link.pauses)) {
+      const now = new Date();
+      if (dto.paused) {
+        link.pauses.push({ from: now, to: null });
+      } else {
+        const open = link.pauses.find((p) => p.to == null);
+        if (open) open.to = now;
+      }
+      link.markModified('pauses');
+    }
+    await link.save();
+    return { data: link.toObject() };
   }
 
   /** Delete every likely-bot entry (waitlist-bot.ts). People are never touched. */
