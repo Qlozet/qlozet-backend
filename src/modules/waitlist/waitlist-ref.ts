@@ -25,22 +25,53 @@ export interface RefSummaryRow {
   /** Entries from this link the bot rule dropped from the totals. */
   likely_bots: number;
   last_joined: Date | string | null;
+  /** Accounts made through this link (User.signup_ref), waitlist or not. */
+  shopper_accounts: number;
+  store_accounts: number;
+}
+
+export interface RefAccountCount {
+  ref: string;
+  type: string;
+  count: number;
 }
 
 /**
  * Sign-ups per link, most people first. `rows` are every waitlist entry that
- * carries a ref, already marked signed_up / likely_bot.
+ * carries a ref, already marked signed_up / likely_bot; `accounts` are the
+ * accounts made through a link, counted per account type.
  */
 export function summariseRefs(
   rows: { ref?: string | null; type: string; signed_up: boolean; likely_bot?: boolean; createdAt?: Date | string | null }[],
+  accounts: RefAccountCount[] = [],
 ): RefSummaryRow[] {
   const by = new Map<string, RefSummaryRow>();
+  const row = (ref: string) => {
+    const s =
+      by.get(ref) ??
+      {
+        ref,
+        people: 0,
+        customers: 0,
+        vendors: 0,
+        signed_up: 0,
+        likely_bots: 0,
+        last_joined: null,
+        shopper_accounts: 0,
+        store_accounts: 0,
+      };
+    by.set(ref, s);
+    return s;
+  };
+  for (const a of accounts) {
+    if (!a.ref) continue;
+    const s = row(a.ref);
+    if (a.type === 'vendor') s.store_accounts += a.count;
+    else if (a.type === 'customer') s.shopper_accounts += a.count;
+  }
   for (const r of rows) {
     if (!r.ref) continue;
-    const s =
-      by.get(r.ref) ??
-      { ref: r.ref, people: 0, customers: 0, vendors: 0, signed_up: 0, likely_bots: 0, last_joined: null };
-    by.set(r.ref, s);
+    const s = row(r.ref);
     if (r.likely_bot) {
       s.likely_bots++;
       continue;
@@ -53,5 +84,6 @@ export function summariseRefs(
       s.last_joined = r.createdAt;
     }
   }
-  return [...by.values()].sort((a, b) => b.people - a.people || a.ref.localeCompare(b.ref));
+  const reach = (s: RefSummaryRow) => s.people + s.shopper_accounts + s.store_accounts;
+  return [...by.values()].sort((a, b) => reach(b) - reach(a) || a.ref.localeCompare(b.ref));
 }
