@@ -28,12 +28,14 @@ export class WaitlistAdminController {
   @ApiQuery({ name: 'type', required: false, enum: ['all', 'customer', 'vendor'] })
   @ApiQuery({ name: 'search', required: false })
   @ApiQuery({ name: 'show', required: false, enum: ['people', 'bots'] })
+  @ApiQuery({ name: 'ref', required: false, description: 'Only people from this referral link' })
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'size', required: false })
   async list(
     @Query('type') type?: string,
     @Query('search') search?: string,
     @Query('show') show?: string,
+    @Query('ref') ref?: string,
     @Query('page') page?: string,
     @Query('size') size?: string,
   ) {
@@ -41,9 +43,20 @@ export class WaitlistAdminController {
       type,
       search,
       show,
+      ref,
       page: Number(page),
       size: Number(size),
     });
+  }
+
+  @Get('links')
+  @ApiOperation({
+    summary: 'Sign-ups per referral link (?ref= on the landing site), most people first',
+    description:
+      'People and likely bots are counted apart; `signed_up` counts people who have since made an account.',
+  })
+  async links() {
+    return this.waitlistService.adminRefs();
   }
 
   @Get('export')
@@ -53,8 +66,9 @@ export class WaitlistAdminController {
     @Query('type') type?: string,
     @Query('search') search?: string,
     @Query('show') show?: string,
+    @Query('ref') ref?: string,
   ) {
-    const csv = await this.waitlistService.adminExportCsv({ type, search, show });
+    const csv = await this.waitlistService.adminExportCsv({ type, search, show, ref });
     const day = new Date().toISOString().slice(0, 10);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="qlozet-waitlist-${day}.csv"`);

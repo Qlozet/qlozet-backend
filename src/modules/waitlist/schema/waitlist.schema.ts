@@ -27,6 +27,10 @@ export class Waitlist {
 
   @Prop()
   businessType?: string;
+
+  /** The referral link they came from (waitlist-ref.ts), first join only. */
+  @Prop({ index: true })
+  ref?: string;
 }
 
 export const WaitlistSchema = SchemaFactory.createForClass(Waitlist);
