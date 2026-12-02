@@ -1,10 +1,11 @@
-import { Controller, Delete, Get, Query, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { JwtAuthGuard, RolesGuard } from '../../common/guards';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { UserType } from '../ums/schemas/user.schema';
 import { WaitlistService } from './waitlist.service';
+import { CreateReferralLinkDto, UpdateReferralLinkDto } from './dto/referral-link.dto';
 
 /**
  * The waitlist for the admin console. Staff only, and a customers page in the
@@ -57,6 +58,24 @@ export class WaitlistAdminController {
   })
   async links() {
     return this.waitlistService.adminRefs();
+  }
+
+  @Post('links')
+  @ApiOperation({
+    summary: "Save an influencer's referral link (customers create permission)",
+    description: 'The code is made from the name when left out; 409 when another link has it.',
+  })
+  async createLink(@Body() dto: CreateReferralLinkDto, @Req() req: any) {
+    return this.waitlistService.adminCreateLink(dto, req.user?.id);
+  }
+
+  @Patch('links/:code')
+  @ApiOperation({
+    summary: 'Rename, retarget, note, or pause a referral link (customers edit permission)',
+    description: 'Paused: people who join from then on are not counted for it; what came before stays.',
+  })
+  async updateLink(@Param('code') code: string, @Body() dto: UpdateReferralLinkDto) {
+    return this.waitlistService.adminUpdateLink(code, dto);
   }
 
   @Get('export')

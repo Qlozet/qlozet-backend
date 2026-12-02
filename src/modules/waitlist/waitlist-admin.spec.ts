@@ -30,6 +30,8 @@ describe('the admin waitlist', () => {
 
   it('counts sign-ups per link as a customers view', () => {
     expect(resolveConsoleCell('GET', normalisePath('/api/admin/waitlist/links'))).toEqual({ resource: 'customers', action: 'view' });
+    expect(resolveConsoleCell('POST', normalisePath('/api/admin/waitlist/links'))).toEqual({ resource: 'customers', action: 'create' });
+    expect(resolveConsoleCell('PATCH', normalisePath('/api/admin/waitlist/links/amaka'))).toEqual({ resource: 'customers', action: 'edit' });
   });
 
   it('pages within limits', () => {
