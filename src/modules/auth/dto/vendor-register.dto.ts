@@ -8,6 +8,7 @@ import {
   Matches,
   IsOptional,
   IsUrl,
+  MaxLength,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
@@ -120,6 +121,15 @@ export class VendorRegisterDto {
   @IsOptional()
   @IsUrl({}, { message: 'Invalid display_picture_url' })
   display_picture_url?: string;
+
+  @ApiPropertyOptional({
+    example: 'amaka',
+    description: 'Referral code from the link they came in on (?ref=). Kept on the account the first time only; not a plain code: ignored.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  ref?: string;
 
   // No cac_document_url at registration. The CAC certificate is evidence
   // for verification, not signup data, and is filed through

@@ -56,6 +56,13 @@ export class User extends Document {
   @Prop({ required: false, unique: true, sparse: true, select: false })
   google_id?: string;
 
+  /**
+   * The influencer referral link (waitlist/waitlist-ref.ts) this account
+   * signed up through, set once at sign-up. Counted per link for the admin.
+   */
+  @Prop({ index: true, sparse: true })
+  signup_ref?: string;
+
   @Prop({ required: true, enum: UserType, default: UserType.CUSTOMER })
   type: UserType;
 

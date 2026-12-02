@@ -160,6 +160,20 @@ describe('AuthService.loginWithGoogle', () => {
       expect(result.data.is_new_user).toBe(true);
     });
 
+    it('keeps the referral link it came in on, once, and ignores a junk code', async () => {
+      await service.loginWithGoogle('token', ' Amaka ');
+      expect(userModel.updateOne).toHaveBeenCalledWith(
+        { _id: 'new-user-id', signup_ref: { $exists: false } },
+        { $set: { signup_ref: 'amaka' } },
+      );
+      userModel.updateOne.mockClear();
+      await service.loginWithGoogle('token', '{"$ne":1}');
+      expect(userModel.updateOne).not.toHaveBeenCalledWith(
+        expect.anything(),
+        { $set: expect.objectContaining({ signup_ref: expect.anything() }) },
+      );
+    });
+
     it('does not leak google_id back to the client', async () => {
       const result = await service.loginWithGoogle('token');
       expect((result.data.user as Record<string, unknown>).google_id).toBeUndefined();

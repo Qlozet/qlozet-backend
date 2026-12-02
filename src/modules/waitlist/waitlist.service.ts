@@ -80,10 +80,21 @@ export class WaitlistService {
 
   /** Sign-ups per referral link (waitlist-ref.ts), people and bots apart. */
   async adminRefs() {
-    const rows = await this.waitlistModel
-      .find({ ref: { $type: 'string' } }, { type: 1, email: 1, fullName: 1, ref: 1, createdAt: 1 })
-      .lean();
-    return { data: summariseRefs(await this.withSignedUp(rows)) };
+    const [rows, accounts] = await Promise.all([
+      this.waitlistModel
+        .find({ ref: { $type: 'string' } }, { type: 1, email: 1, fullName: 1, ref: 1, createdAt: 1 })
+        .lean(),
+      this.userModel.aggregate<{ _id: { ref: string; type: string }; count: number }>([
+        { $match: { signup_ref: { $type: 'string' }, type: { $in: ['customer', 'vendor'] } } },
+        { $group: { _id: { ref: '$signup_ref', type: '$type' }, count: { $sum: 1 } } },
+      ]),
+    ]);
+    return {
+      data: summariseRefs(
+        await this.withSignedUp(rows),
+        accounts.map((a) => ({ ref: a._id.ref, type: a._id.type, count: a.count })),
+      ),
+    };
   }
 
   /** Delete every likely-bot entry (waitlist-bot.ts). People are never touched. */
