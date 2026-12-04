@@ -10,6 +10,8 @@ import {
   AskConversationDocument,
   AskTurn,
 } from './schemas/ask-conversation.schema';
+import { Product, ProductDocument } from '../../products/schemas/product.schema';
+import { STYLIST_STORE_FIELDS, storeIdsOf, storeRatings, storesFromPicks } from './ask-stores';
 
 export type StoredTurn = { role: 'user' | 'assistant'; content: string };
 
@@ -40,6 +42,10 @@ export class AskConversationsService {
   constructor(
     @InjectModel(AskConversation.name)
     private readonly model: Model<AskConversationDocument>,
+    // For the store cards' ratings on a reopened conversation. Optional so
+    // a missing model only drops the ratings, never the conversation.
+    @InjectModel(Product.name)
+    private readonly productModel?: Model<ProductDocument>,
   ) {}
 
   /**
@@ -141,17 +147,35 @@ export class AskConversationsService {
         select:
           'name kind base_price discounted_price business clothing fabric accessory status ' +
           'average_rating total_ratings slug description',
-        populate: { path: 'business', select: 'business_name business_logo_url' },
+        // A store that has since closed drops out of the store row
+        // (storesFromPicks), not off the product.
+        populate: { path: 'business', select: STYLIST_STORE_FIELDS },
       })
       .lean();
 
-    const messages = (populated?.messages ?? []).map((m: any) => ({
-      role: m.role,
-      content: m.content,
-      at: m.at,
+    const turns = (populated?.messages ?? []).map((m: any) => ({
+      m,
       products: Array.isArray(m.product_ids)
         ? m.product_ids.filter((p: any) => p && typeof p === 'object')
         : [],
+    }));
+
+    // One ratings read for every store across the conversation.
+    let ratings = {};
+    if (this.productModel) {
+      try {
+        ratings = await storeRatings(this.productModel, storeIdsOf(turns.flatMap((t) => t.products)));
+      } catch (error) {
+        this.logger.warn(`Store ratings failed for conversation ${conversationId}: ${error?.message}`);
+      }
+    }
+
+    const messages = turns.map(({ m, products }) => ({
+      role: m.role,
+      content: m.content,
+      at: m.at,
+      products,
+      stores: m.role === 'assistant' ? storesFromPicks(products, ratings) : [],
     }));
 
     return {

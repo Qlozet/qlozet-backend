@@ -20,6 +20,7 @@ import { BusinessService } from '../../business/business.service';
 import { UserEmbeddingsService } from '../user-embeddings/user-embeddings.service';
 import { blendVectors } from './vectors';
 import { customerVisibleModeration } from '../../products/customer-visibility';
+import { STYLIST_STORE_FIELDS, StylistStore, storeIdsOf, storeRatings, storesFromPicks } from './ask-stores';
 
 /** How much of the retrieval vector is the customer's taste rather than the question. */
 const TASTE_WEIGHT = 0.2;
@@ -362,6 +363,15 @@ export class AskService {
     }));
     const strictMatches = hydratedProducts.filter((item: any) => strictIds.has(item.itemId)).length;
 
+    // The stores behind the picks, best pick's store first (ask-stores.ts).
+    let stores: StylistStore[] = [];
+    try {
+      const picked = hydratedProducts.map((item: any) => item.product).filter(Boolean);
+      stores = storesFromPicks(picked, await storeRatings(this.productModel, storeIdsOf(picked)));
+    } catch (error) {
+      this.logger.warn(`Stylist stores failed: ${error?.message}`);
+    }
+
     // The names of what they saved, so the stylist can say "like the kaftan
     // you saved" - names only, never the list recited back.
     let savedNames: string[] = [];
@@ -411,6 +421,7 @@ export class AskService {
     return {
       reply,
       products: hydratedProducts,
+      stores,
       intent: classification.intent,
       confidence: classification.confidence,
       constraints,
@@ -446,7 +457,7 @@ export class AskService {
           status: { $in: ['approved', 'verified'] },
           is_active: { $ne: false },
         },
-        select: 'business_name business_logo_url',
+        select: STYLIST_STORE_FIELDS,
       })
       .select(
         'name kind base_price discounted_price business clothing fabric accessory status ' +
