@@ -36,6 +36,13 @@ import {
 import { ProductService } from '../products/products.service';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { customerForVendor } from '../../common/utils/customer-privacy';
+import { MarkReturnSentDto } from './dto/mark-sent.dto';
+import {
+  isStoreFault,
+  parcelDeliveryFee,
+  returnDeliveryRefund,
+  sendBackCapFrom,
+} from './return-delivery';
 
 @Injectable()
 export class ReturnsService {
@@ -228,6 +235,74 @@ export class ReturnsService {
   }
 
   /**
+   * Customer has sent the items back. When the store got the order wrong,
+   * what they paid to send it (with a receipt) is refunded with the items,
+   * up to the admin limit (return-delivery.ts). Otherwise the cost is theirs
+   * and is not recorded.
+   */
+  async markSent(returnId: string, customerId: string, dto: MarkReturnSentDto) {
+    const returnReq = await this.returnModel.findById(returnId);
+    if (!returnReq || String(returnReq.customer) !== String(customerId)) {
+      throw new NotFoundException('Return request not found');
+    }
+    if (returnReq.status !== ReturnStatus.VENDOR_APPROVED) {
+      throw new BadRequestException(
+        returnReq.status === ReturnStatus.REQUESTED
+          ? 'Wait for the store to approve the return before sending it.'
+          : 'This return has already been sent back.',
+      );
+    }
+
+    const storeFault = isStoreFault(returnReq.reason);
+    const cost = storeFault ? Math.round(dto.cost || 0) : 0;
+    if (cost > 0 && !dto.receipt_url) {
+      throw new BadRequestException('Add a photo of the receipt so we can refund what you paid to send it.');
+    }
+
+    const sentAt = new Date();
+    const claim = await this.returnModel.updateOne(
+      { _id: returnReq._id, status: ReturnStatus.VENDOR_APPROVED },
+      {
+        $set: {
+          status: ReturnStatus.RETURN_SHIPPED,
+          sent_back_at: sentAt,
+          return_tracking_number: dto.tracking_number?.trim() || null,
+          return_shipping_fee: cost,
+          return_receipt_url: cost > 0 ? dto.receipt_url : null,
+          return_shipping_paid_by: storeFault ? 'vendor' : 'customer',
+        },
+      },
+    );
+    if (claim.modifiedCount !== 1) {
+      throw new BadRequestException('This return has already been sent back.');
+    }
+
+    const team = await this.vendorRecipients.resolve(String(returnReq.business), RETURN_ROLES);
+    for (const member of team) {
+      this.notificationsService
+        .create({
+          recipient: member.userId,
+          recipient_business: String(returnReq.business),
+          category: NotificationCategory.ORDER,
+          type: NotificationType.RETURN_REQUESTED,
+          title: 'Return on its way back',
+          body:
+            `The customer has sent back the items from order #${returnReq.order_reference}` +
+            (dto.tracking_number?.trim() ? ` (tracking ${dto.tracking_number.trim()})` : '') +
+            '. Mark it received when it arrives.',
+          metadata: { order_reference: returnReq.order_reference, return_id: returnReq._id },
+          action_url: '/orders?tab=returns',
+        })
+        .catch((err) => this.logger.error(`Return sent vendor notice failed: ${err.message}`));
+    }
+
+    return {
+      message: 'Thanks. The store will refund you once the items arrive.',
+      data: await this.returnModel.findById(returnReq._id).lean(),
+    };
+  }
+
+  /**
    * Vendor approves a return
    */
   async approveReturn(returnId: string, businessId: string) {
@@ -399,11 +474,33 @@ export class ReturnsService {
         String(i.business) === String(businessId) &&
         !i.rejected,
     );
-    const refundAmount = returnedLines.reduce(
+    const itemsRefund = returnedLines.reduce(
       (sum, i) => sum + ((i as any).total_price || 0),
       0,
     );
 
+    // The store got it wrong: delivery comes back too, paid by the store
+    // (return-delivery.ts). The parcel's own delivery is refunded once.
+    let delivery = { parcel: 0, sent_back: 0, total: 0 };
+    if (isStoreFault(returnReq.reason)) {
+      const settings = await this.platformSettingsModel.findOne().lean();
+      const earlier = await this.returnModel.exists({
+        _id: { $ne: returnReq._id },
+        order: order._id,
+        business: businessId,
+        'delivery_refund.parcel': { $gt: 0 },
+      });
+      delivery = returnDeliveryRefund({
+        reason: returnReq.reason,
+        parcelFee: parcelDeliveryFee(order, businessId),
+        parcelAlreadyRefunded: Boolean(earlier),
+        sentBackCost: returnReq.return_shipping_fee || 0,
+        cap: sendBackCapFrom(settings),
+      });
+    }
+    returnReq.delivery_refund = { parcel: delivery.parcel, sent_back: delivery.sent_back };
+
+    const refundAmount = itemsRefund + delivery.total;
     returnReq.refund_amount = refundAmount;
 
     // Refund the returned items - and only them - to the customer's wallet,
@@ -434,8 +531,33 @@ export class ReturnsService {
       order,
       businessId,
       returnedLines,
-      refundAmount,
+      itemsRefund,
     );
+
+    // Delivery is not part of the store's earnings, so it is taken from the
+    // store's balance (recorded as owed if the balance is short).
+    if (delivery.total > 0) {
+      await this.walletsService
+        .reconcileBusinessWallet(
+          businessId,
+          { balance: -delivery.total },
+          {
+            order: order._id,
+            description: `Delivery refunded on a return for order ${order.reference}`,
+            metadata: {
+              return_id: String(returnReq._id),
+              reason: 'return_delivery',
+              parcel: delivery.parcel,
+              sent_back: delivery.sent_back,
+            },
+          },
+        )
+        .catch((err: any) =>
+          this.logger.error(
+            `[Return] Could not charge ₦${delivery.total} delivery to ${businessId} on ${order.reference}: ${err.message}`,
+          ),
+        );
+    }
 
     // Restock only what came back. Restoring by order put every item of the
     // order back in stock, returned or not.
@@ -459,12 +581,17 @@ export class ReturnsService {
             category: NotificationCategory.ORDER,
             type: NotificationType.RETURN_REQUESTED,
             title: 'Return refunded',
-            body: `The customer was refunded ₦${refundAmount.toLocaleString()} for the returned items on order #${order.reference}. ₦${clawedBack.toLocaleString()} came out of your earnings for those items.`,
+            body:
+              `The customer was refunded ₦${refundAmount.toLocaleString()} for the returned items on order #${order.reference}. ₦${clawedBack.toLocaleString()} came out of your earnings for those items.` +
+              (delivery.total > 0
+                ? ` Because the order was ${returnReq.reason === 'damaged' ? 'damaged' : returnReq.reason === 'wrong_item' ? 'the wrong item' : 'not as described'}, the customer also got back ₦${delivery.total.toLocaleString()} for delivery, taken from your balance.`
+                : ''),
             metadata: {
               order_reference: order.reference,
               return_id: returnReq._id,
               refund_amount: refundAmount,
               earnings_reversed: clawedBack,
+              delivery_refund: delivery.total,
             },
             action_url: '/orders?tab=returns',
           })

@@ -16,9 +16,10 @@ import { confirmHoursFrom, confirmWarningLeadHours } from '../orders/confirm-dea
 import { lateRulesFrom } from '../orders/late-penalty';
 import { balanceDaysFrom, depositPercentFrom } from '../orders/bespoke-payment-plan';
 import { DISPUTE_WINDOW_DAYS, SETTLEMENT_DAYS } from './settlement';
+import { sendBackCapFrom } from '../returns/return-delivery';
 
 /** Bump when the wording below changes in substance. */
-export const ORDER_RULES_TEXT_VERSION = '2026-11-12';
+export const ORDER_RULES_TEXT_VERSION = '2026-12-06';
 
 export interface OrderRuleTerms {
   confirm_hours: number;
@@ -32,6 +33,7 @@ export interface OrderRuleTerms {
   cancellation_fee_percent: number;
   return_window_days: number;
   return_answer_days: number;
+  return_send_back_cap: number;
   dispute_window_days: number;
 }
 
@@ -64,6 +66,7 @@ export function orderRuleTermsFrom(settings: any): OrderRuleTerms {
     ),
     return_window_days: whole(settings?.return_window_days, 7),
     return_answer_days: whole(settings?.return_auto_approve_days, 3),
+    return_send_back_cap: sendBackCapFrom(settings),
     dispute_window_days: DISPUTE_WINDOW_DAYS,
   };
 }
@@ -82,6 +85,7 @@ export function orderRulesVersion(terms: OrderRuleTerms): string {
     terms.cancellation_fee_percent,
     terms.return_window_days,
     terms.return_answer_days,
+    terms.return_send_back_cap,
     terms.dispute_window_days,
   ];
   return `${ORDER_RULES_TEXT_VERSION}/${numbers.join('-')}`;
@@ -182,7 +186,12 @@ export function orderRuleCards(terms: OrderRuleTerms): OrderRuleCard[] {
       (terms.return_answer_days > 0
         ? `Answer within ${plural(terms.return_answer_days, 'day')} or the return is approved automatically. `
         : 'Answer each request as soon as you can. ') +
-      'Pieces made to a customer’s measurements cannot be returned.',
+      'Pieces made to a customer’s measurements cannot be returned. ' +
+      'If the item was wrong, damaged or not as described, the customer also gets back what they paid to deliver your parcel and ' +
+      (terms.return_send_back_cap > 0
+        ? `up to ₦${terms.return_send_back_cap.toLocaleString('en-NG')} they paid to send it back, `
+        : '') +
+      'taken from your balance. If you disagree with their reason, reject the return and say why.',
   });
 
   cards.push({

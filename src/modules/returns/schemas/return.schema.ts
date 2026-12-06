@@ -81,6 +81,24 @@ export class Return extends Document {
 
   @Prop({ type: Date, default: null })
   refunded_at?: Date;
+
+  // The customer says they have sent it back (PATCH /returns/:id/sent).
+  // return_shipping_fee above is what they paid for that, with this receipt.
+  @Prop({ type: Date, default: null })
+  sent_back_at?: Date;
+
+  @Prop({ type: String, default: null })
+  return_receipt_url?: string;
+
+  // Delivery refunded with this return when the store got it wrong
+  // (return-delivery.ts): the parcel's original delivery and the capped
+  // cost of sending it back. Paid by the store.
+  @Prop({
+    type: { parcel: { type: Number, default: 0 }, sent_back: { type: Number, default: 0 } },
+    _id: false,
+    default: () => ({ parcel: 0, sent_back: 0 }),
+  })
+  delivery_refund: { parcel: number; sent_back: number };
 }
 
 export const ReturnSchema = SchemaFactory.createForClass(Return);

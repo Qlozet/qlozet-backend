@@ -75,7 +75,7 @@ describe('How orders work: the cards', () => {
 describe('How orders work: the version and the acknowledgement', () => {
   it('names the wording and every number', () => {
     expect(orderRulesFrom(settings).version).toBe(
-      `${ORDER_RULES_TEXT_VERSION}/48-3-5-25-7-14-50-14-30-7-3-30`,
+      `${ORDER_RULES_TEXT_VERSION}/48-3-5-25-7-14-50-14-30-7-3-5000-30`,
     );
   });
 

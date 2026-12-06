@@ -53,6 +53,11 @@ export class PlatformSettings extends Document {
   @Prop({ type: Number, default: 7 })
   return_window_days: number;
 
+  // Most a customer gets back (naira) for sending a return back when the
+  // store got the order wrong (returns/return-delivery.ts). The store pays it.
+  @Prop({ type: Number, default: 5000 })
+  return_send_back_cap: number;
+
   @Prop({ type: Number, default: 10 })
   platform_commission_percent: number;
 

@@ -14,6 +14,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags, ApiBody } from '@nestjs/swagger';
 import { ReturnsService } from './returns.service';
 import { CreateReturnDto } from './dto/create-return.dto';
+import { MarkReturnSentDto } from './dto/mark-sent.dto';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { VendorRoles } from '../../common/decorators/vendor-roles.decorator';
 import { UserType } from '../ums/schemas';
@@ -45,6 +46,15 @@ export class ReturnsController {
   async getMyReturns(@Req() req: any) {
     const customerId = req.user?.id || req.user?._id;
     return this.returnsService.getCustomerReturns(customerId);
+  }
+
+  @Roles(UserType.CUSTOMER)
+  @Patch(':id/sent')
+  @ApiOperation({ summary: 'Say the items have been sent back, with what it cost (customer)' })
+  @ApiBody({ type: MarkReturnSentDto })
+  async markSent(@Param('id') id: string, @Body() dto: MarkReturnSentDto, @Req() req: any) {
+    const customerId = req.user?.id || req.user?._id;
+    return this.returnsService.markSent(id, String(customerId), dto);
   }
 
   // ── Vendor Endpoints ──

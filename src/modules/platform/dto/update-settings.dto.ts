@@ -321,6 +321,17 @@ export class UpdatePlatformSettingsDto {
   return_auto_approve_days?: number;
 
   @ApiPropertyOptional({
+    description:
+      'Most a customer gets back (naira) for sending a return back when the store got the order wrong. The store pays it.',
+    example: 5000,
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100000)
+  return_send_back_cap?: number;
+
+  @ApiPropertyOptional({
     description: 'Late-fulfilment penalty accrual per day (%)',
     example: 5,
   })
