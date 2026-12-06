@@ -28,6 +28,7 @@ import { OrdersModule } from '../orders/orders.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { PaymentModule } from '../payment/payment.module';
 import { PaymentProvidersModule } from '../payment-providers/payment-providers.module';
+import { TopUpReconcileCron } from './topup-reconcile.cron';
 
 @Module({
   imports: [
@@ -56,6 +57,7 @@ import { PaymentProvidersModule } from '../payment-providers/payment-providers.m
     WebhookService,
     JobStatusService,
     OrderTokenRewardCron, // order token reward after delivery + return window
+    TopUpReconcileCron, // credits paid top-ups whose webhook/confirm never came
   ],
 })
 export class WebhookModule {}
