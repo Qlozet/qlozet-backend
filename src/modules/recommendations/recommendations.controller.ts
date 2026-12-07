@@ -119,6 +119,8 @@ export class RecommendationsController {
     });
   }
 
+  // Product page rows: open to signed-out shoppers (guest browsing).
+  @Public()
   @Get('bought-together')
   @ApiQuery({ name: 'itemId', required: true })
   @ApiQuery({ name: 'limit', required: false, type: Number })
@@ -136,6 +138,7 @@ export class RecommendationsController {
     });
   }
 
+  @Public()
   @Get('complete-look')
   @ApiQuery({ name: 'itemIds', required: true })
   @ApiQuery({ name: 'userId', required: false })
