@@ -1,6 +1,8 @@
 import { SizeGuideService } from '../size-guide/size-guide.service';
 import { fitsMeItems, type FitMatch } from './fits-me';
 import { isOnSale } from './on-sale';
+import { coPurchasedIds, lookAudiences, sameStoreFirst } from './pairing';
+import { CatalogItemType } from './catalog/enums/catalog-item-type.enum';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
@@ -515,261 +517,93 @@ export class RecommendationsService {
     };
   }
 
+  /**
+   * Frequently bought together: products that were in the same completed
+   * orders as this one, real orders only (see pairing.ts). No qualifying
+   * orders → no items, and the row hides itself.
+   */
   async getBoughtTogether(options: { itemId: string; limit: number }) {
     const startTime = Date.now();
     const { itemId, limit } = options;
+    if (!Types.ObjectId.isValid(itemId)) return { items: [] };
 
-    // Fetch the reference item
-    const item = await this.catalogService.findById(itemId);
-
-    if (!item) {
-      return {
-        items: [],
-        message: 'Item not found',
-      };
-    }
-
-    // --- Real co-purchase analysis from completed orders ---
-    let coProductIds: string[] = [];
-    let usedOrderData = false;
-
+    let ids: string[] = [];
     try {
-      // Find completed orders containing this product
-      const orders = await this.orderModel.find({
-        'items.product': new Types.ObjectId(itemId),
-        status: 'completed',
-      }).select('items.product').lean().limit(200);
-
-      if (orders.length > 0) {
-        // Count co-occurrence of other products in the same orders
-        const coProductCounts = new Map<string, number>();
-        for (const order of orders) {
-          for (const orderItem of order.items) {
-            const pid = orderItem.product.toString();
-            if (pid !== itemId) {
-              coProductCounts.set(pid, (coProductCounts.get(pid) || 0) + 1);
-            }
-          }
-        }
-
-        // Sort by co-occurrence frequency and take top results
-        coProductIds = [...coProductCounts.entries()]
-          .sort((a, b) => b[1] - a[1])
-          .slice(0, limit * 2)
-          .map(([id]) => id);
-
-        usedOrderData = coProductIds.length > 0;
-      }
+      const orders = await this.orderModel
+        .find({ 'items.product': new Types.ObjectId(itemId), status: 'completed' })
+        .select('items.product')
+        .sort({ createdAt: -1 })
+        .limit(500)
+        .lean();
+      ids = coPurchasedIds(orders as any[], itemId);
     } catch (e) {
       this.logger.warn(`Co-purchase analysis failed for ${itemId}: ${e.message}`);
     }
+    if (!ids.length) return { items: [] };
 
-    // --- Fetch candidates: order-based or heuristic fallback ---
-    let candidates: any[];
-
-    if (usedOrderData && coProductIds.length >= limit) {
-      // We have enough real co-purchase data
-      candidates = await this.catalogService.findByIds(coProductIds);
-    } else {
-      // Fallback/supplement with vendor + tag heuristic
-      const heuristicCandidates = await this.catalogService.findSimilar({
-        excludeIds: [itemId, ...coProductIds],
-        vendor: item.vendor,
-        tags: item.tags,
-        limit: limit * 3,
-      });
-
-      if (usedOrderData) {
-        // Merge: order-based items first, then heuristic
-        const orderItems = await this.catalogService.findByIds(coProductIds);
-        candidates = [...orderItems, ...heuristicCandidates];
-      } else {
-        candidates = heuristicCandidates;
-      }
-    }
-
-    // Score candidates in memory
-    const scored = candidates.map((candidate, index) => {
-      let score = 0;
-
-      // If from order data, boost by position (first = highest co-occurrence)
-      if (usedOrderData && coProductIds.includes(candidate.itemId)) {
-        const orderRank = coProductIds.indexOf(candidate.itemId);
-        score += 1.0 - (orderRank / coProductIds.length) * 0.5; // 1.0 to 0.5
-      } else {
-        // Heuristic scoring
-        if (candidate.vendor === item.vendor) score += 0.3;
-        const tagOverlap =
-          item.tags?.filter((tag: string) => candidate.tags?.includes(tag)).length || 0;
-        score += (tagOverlap / (item.tags?.length || 1)) * 0.3;
-      }
-
-      return { ...candidate, score };
-    });
-
-    // Sort by score
-    scored.sort((a, b) => b.score - a.score);
-
-    // Apply filtering and ranking
-    const filterSpec = this.filtersService.buildFilterSpecFromRequest({});
-    const filterResult = this.filtersService.applyHardFilters(
-      scored.slice(0, limit * 2),
-      filterSpec,
+    const found = await this.catalogService.findByIds(ids.slice(0, limit * 3));
+    const byId = new Map(found.map((c: any) => [c.itemId, c.toObject ? c.toObject() : c]));
+    const ordered = ids.map((id) => byId.get(id)).filter(Boolean);
+    const filtered = this.filtersService.applyHardFilters(
+      ordered as any[],
+      this.filtersService.buildFilterSpecFromRequest({}),
       new Map(),
-    );
-    const ranked = this.rankersService.rankCandidates(filterResult.items, {});
-    const finalItems = ranked.slice(0, limit);
+    ).items;
 
-    // Add explanations
-    const results = finalItems.map((i) => {
-      const explanation = this.explanationsService.generateExplanations(i, []);
-      return {
-        ...i,
-        explanations: [
-          usedOrderData ? 'Frequently bought together' : 'You might also like',
-          ...explanation.texts,
-        ],
-        reasonCodes: ['BOUGHT_TOGETHER', ...explanation.codes],
-      };
-    });
+    const results = filtered.map((i: any) => ({
+      ...i,
+      explanations: ['Frequently bought together'],
+      reasonCodes: ['BOUGHT_TOGETHER'],
+    }));
+    const items = (await this.hydrateWithProductData(results)).slice(0, limit);
 
-    const duration = Date.now() - startTime;
-    this.logger.log({
-      msg: 'Bought Together Stats',
-      itemId,
-      usedOrderData,
-      ordersAnalyzed: usedOrderData ? 'yes' : 'no',
-      candidatesFound: candidates.length,
-      returned: results.length,
-      durationMs: duration,
-    });
-
-    return {
-      items: await this.hydrateWithProductData(results),
-      referenceItem: {
-        itemId: item.itemId,
-        name: item.name,
-      },
-      debug: {
-        usedOrderData,
-        candidateCount: candidates.length,
-        durationMs: duration,
-      },
-    };
+    this.logger.log({ msg: 'Bought Together Stats', itemId, coPurchased: ids.length, returned: items.length, durationMs: Date.now() - startTime });
+    return { items };
   }
 
+  /**
+   * Complete the look: for clothing only, accessories for the same side
+   * (men / women, unisex fits both), the same store's first. Fabric and
+   * accessory pages get nothing, so the row hides itself there.
+   */
   async getCompleteTheLook(options: {
     itemIds: string[];
     userId?: string;
     limit: number;
   }) {
     const startTime = Date.now();
-    const { itemIds, userId, limit } = options;
+    const { itemIds, limit } = options;
 
-    // Fetch only the reference items (not entire catalog)
-    const referenceItems = await this.catalogService.findByIds(itemIds);
+    const refs = (await this.catalogService.findByIds(itemIds)).map((r: any) => (r.toObject ? r.toObject() : r));
+    const garments = refs.filter((r: any) => r.type === CatalogItemType.GARMENT);
+    if (!garments.length) return { items: [] };
 
-    if (referenceItems.length === 0) {
-      return {
-        items: [],
-        message: 'No reference items found',
-      };
-    }
-
-    // Analyze what types of items are already in the look
-    const existingTypes = new Set(referenceItems.map((i) => i.type));
-    const existingVendors = new Set(referenceItems.map((i) => i.vendor));
-
-    // Targeted query: find items of different types (not entire catalog)
-    const candidates = await this.catalogService.findByTypesExcluding({
-      excludeTypes: Array.from(existingTypes),
+    const audiences = lookAudiences(garments.map((g: any) => g.facts?.audience));
+    const candidates = await this.catalogService.findAccessoriesForLook({
+      audiences,
       excludeIds: itemIds,
-      limit: limit * 3,
+      limit: Math.max(limit * 5, 30),
     });
-
-    // Score candidates based on complementarity (small set now)
-    const allTags = referenceItems.flatMap((r) => r.tags || []);
-    const scored = candidates.map((candidate) => {
-      let score = 0;
-
-      // Prefer items from same vendors
-      if (existingVendors.has(candidate.vendor)) score += 0.4;
-
-      // Prefer items with tag overlap (style coherence)
-      const tagOverlap =
-        candidate.tags?.filter((tag) => allTags.includes(tag)).length || 0;
-      if (tagOverlap > 0) score += 0.3 * (tagOverlap / allTags.length);
-
-      // Prefer different types (always true since query excluded existing types)
-      score += 0.3;
-
-      return { ...candidate, score };
-    });
-
-    // Sort by score
-    scored.sort((a, b) => b.score - a.score);
-
-    // Apply user preferences if userId provided
-    let finalCandidates = scored;
-    if (userId) {
-      try {
-        const userVector =
-          await this.userEmbeddingsService.getOrComputeUserStyleVector(userId);
-        if (userVector) {
-          // Use vector search to re-rank based on user preferences
-          // For simplicity, just take the scored candidates
-          finalCandidates = scored;
-        }
-      } catch (e) {
-        this.logger.warn(
-          'Failed to get user preferences for complete the look',
-          e,
-        );
-      }
-    }
-
-    // Apply filtering and ranking
-    const filterSpec = this.filtersService.buildFilterSpecFromRequest({});
-    const filterResult = this.filtersService.applyHardFilters(
-      finalCandidates.slice(0, limit * 2),
-      filterSpec,
-      new Map(),
+    const stores = new Set<string>(garments.map((g: any) => g.vendor).filter(Boolean));
+    const ordered = sameStoreFirst(
+      candidates.map((c: any) => (c.toObject ? c.toObject() : c)),
+      stores,
     );
-    const ranked = this.rankersService.rankCandidates(filterResult.items, {});
-    const finalItems = ranked.slice(0, limit);
+    const filtered = this.filtersService.applyHardFilters(
+      ordered,
+      this.filtersService.buildFilterSpecFromRequest({}),
+      new Map(),
+    ).items;
 
-    // Add explanations
-    const results = finalItems.map((i) => {
-      const explanation = this.explanationsService.generateExplanations(i, []);
-      return {
-        ...i,
-        explanations: ['Completes your look', ...explanation.texts],
-        reasonCodes: ['COMPLETE_LOOK', ...explanation.codes],
-      };
-    });
+    const results = filtered.slice(0, limit * 3).map((i: any) => ({
+      ...i,
+      explanations: ['Completes your look'],
+      reasonCodes: ['COMPLETE_LOOK'],
+    }));
+    const items = (await this.hydrateWithProductData(results)).slice(0, limit);
 
-    const duration = Date.now() - startTime;
-    this.logger.log({
-      msg: 'Complete the Look Stats',
-      referenceItems: itemIds.length,
-      candidatesFound: candidates.length,
-      returned: results.length,
-      durationMs: duration,
-    });
-
-    return {
-      items: await this.hydrateWithProductData(results),
-      referenceItems: referenceItems.map((i) => ({
-        itemId: i.itemId,
-        name: i.name,
-        type: i.type,
-      })),
-      debug: {
-        candidateCount: candidates.length,
-        existingTypes: Array.from(existingTypes),
-        durationMs: duration,
-      },
-    };
+    this.logger.log({ msg: 'Complete the Look Stats', referenceItems: itemIds.length, candidates: candidates.length, returned: items.length, durationMs: Date.now() - startTime });
+    return { items };
   }
 
   /**

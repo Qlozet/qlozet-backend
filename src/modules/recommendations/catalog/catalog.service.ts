@@ -95,6 +95,27 @@ export class CatalogService {
         return this.catalogModel.find(query).limit(options.limit).exec();
     }
 
+    /**
+     * Accessories to complete a look (see pairing.ts). `audiences` null means
+     * any; otherwise those sides, plus accessories with no audience set.
+     */
+    async findAccessoriesForLook(options: {
+        audiences: string[] | null;
+        excludeIds: string[];
+        limit: number;
+    }): Promise<CatalogItemDocument[]> {
+        const query: any = { type: CatalogItemType.ACCESSORY };
+        if (options.excludeIds.length) query.itemId = { $nin: options.excludeIds };
+        if (options.audiences) {
+            query.$or = [
+                { 'facts.audience': { $in: options.audiences } },
+                { 'facts.audience': { $exists: false } },
+                { 'facts.audience': null },
+            ];
+        }
+        return this.catalogModel.find(query).sort({ updatedAt: -1 }).limit(options.limit).exec();
+    }
+
     async update(itemId: string, updateData: Partial<CatalogItem>): Promise<CatalogItem | null> {
         return this.catalogModel.findOneAndUpdate({ itemId }, updateData, { new: true }).exec();
     }
