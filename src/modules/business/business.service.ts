@@ -1157,9 +1157,16 @@ export class BusinessService {
     return result[0]; // single business
   }
 
+  /**
+   * `owner` is the signed-in owner saving it: their email and phone stand in
+   * when the store has none yet. Shipbubble checks the address with a contact
+   * email, and a new store saves its email in the same form as its address,
+   * so the store's own email may not be there yet.
+   */
   async updateBusinessAddress(
     business: Business,
     dto: CreateBusinessAddressDto,
+    owner?: { email?: string; phone_number?: string },
   ) {
     // Vendor warehouse addresses must be in Nigeria (Shipbubble coverage)
     const country = (dto.country || '').trim().toLowerCase();
@@ -1177,8 +1184,7 @@ export class BusinessService {
           (business as any).created_by?.name,
           business.business_name,
         ),
-        phone: business.business_phone_number as string,
-        email: business.business_email,
+        ...addressContact(business, owner),
       });
       return this.businessModel.findByIdAndUpdate(
         business.id,
@@ -3695,4 +3701,26 @@ export class BusinessService {
       ageGenderDistribution,
     };
   }
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * The contact Shipbubble gets when it checks a store address: the store's
+ * email and phone, else the owner's. A missing or malformed email made the
+ * check fail with "valid email" on a new store's first save.
+ */
+export function addressContact(
+  business: { business_email?: string; business_phone_number?: string },
+  owner?: { email?: string; phone_number?: string },
+): { email?: string; phone: string } {
+  const valid = (e?: string) => {
+    const v = (e ?? '').trim();
+    return EMAIL_RE.test(v) ? v : undefined;
+  };
+  const phone = (business.business_phone_number || owner?.phone_number || '').trim();
+  return {
+    email: valid(business.business_email) ?? valid(owner?.email),
+    phone,
+  };
 }

@@ -216,7 +216,7 @@ export class BusinessController {
     @Body() dto: CreateBusinessAddressDto,
     @Req() req: any,
   ) {
-    return this.businessService.updateBusinessAddress(req.business, dto);
+    return this.businessService.updateBusinessAddress(req.business, dto, req.user);
   }
 
   @Roles(UserType.VENDOR)
