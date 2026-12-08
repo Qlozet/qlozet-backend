@@ -2,6 +2,20 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document, Schema as MongooseSchema, Types } from 'mongoose';
 
 /**
+ * The record an action was about. One of its fields is called `type`, so
+ * Mongoose must read `$type` as the type key here, or it takes the field
+ * for a type declaration and the app fails to start.
+ */
+const TargetSchema = new MongooseSchema(
+  {
+    type: { $type: String, default: null },
+    id: { $type: String, default: null },
+    name: { $type: String, default: null },
+  },
+  { _id: false, typeKey: '$type' },
+);
+
+/**
  * One change a staff member made in the admin console: who, what, to which
  * record, when. Written by ActivityInterceptor after the change succeeds.
  * Append only: no route edits or deletes these, for anyone.
@@ -36,15 +50,7 @@ export class ActivityEntry extends Document {
   @Prop({ type: String, required: true, index: true })
   area: string;
 
-  @Prop({
-    type: {
-      _id: false,
-      type: { type: String, default: null },
-      id: { type: String, default: null },
-      name: { type: String, default: null },
-    },
-    default: null,
-  })
+  @Prop({ type: TargetSchema, default: null })
   target: {
     type: string | null;
     id: string | null;
