@@ -1982,6 +1982,13 @@ export class BusinessService {
                 _id: 1,
                 kind: 1,
                 base_price: 1,
+                // What the showcase price tag needs to match the product
+                // page: sale price, default styles on custom outfits, and
+                // the fabric's selling unit (shop getProductPrice).
+                discounted_price: 1,
+                default_styles_price: 1,
+                'clothing.type': 1,
+                'fabric.sold_by': 1,
                 images: { $slice: ['$images', 1] },
                 ratings: 1,
                 average_rating: 1,
@@ -2085,6 +2092,10 @@ export class BusinessService {
             _id: 1,
             kind: 1,
             base_price: 1,
+            discounted_price: 1,
+            default_styles_price: 1,
+            clothing: { type: 1 },
+            fabric: { sold_by: 1 },
             images: 1,
           },
         },
@@ -2166,6 +2177,13 @@ export class BusinessService {
                 _id: 1,
                 kind: 1,
                 base_price: 1,
+                // What the showcase price tag needs to match the product
+                // page: sale price, default styles on custom outfits, and
+                // the fabric's selling unit (shop getProductPrice).
+                discounted_price: 1,
+                default_styles_price: 1,
+                'clothing.type': 1,
+                'fabric.sold_by': 1,
                 images: { $slice: ['$images', 1] },
 
                 ratings: 1,
@@ -2284,6 +2302,10 @@ export class BusinessService {
             _id: 1,
             kind: 1,
             base_price: 1,
+            discounted_price: 1,
+            default_styles_price: 1,
+            clothing: { type: 1 },
+            fabric: { sold_by: 1 },
             images: 1,
           },
         },
