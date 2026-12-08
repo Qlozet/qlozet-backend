@@ -62,6 +62,8 @@ const RULES: Rule[] = [
   { test: /^\/admin\/(products|bespoke)(\/|$)/, resource: 'products' },
   { test: /^\/admin\/[^/]+\/(assign|reply)$/, resource: 'tickets', action: 'edit' },
   { test: /^\/admin\/settings(\/|$)/, resource: 'settings' },
+  // The activity log shows what every staff member did: staff managers only.
+  { test: /^\/admin\/activity(\/|$)/, resource: 'admin-management' },
   // Anything else under /admin: reading is dashboard-level, writing is settings-level.
   { test: /^\/admin(\/|$)/, resource: 'dashboard', methods: ['GET', 'HEAD'] },
   { test: /^\/admin(\/|$)/, resource: 'settings' },

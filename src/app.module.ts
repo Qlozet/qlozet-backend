@@ -47,6 +47,7 @@ import { StyleLibraryModule } from './modules/style-library/style-library.module
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { TaxonomyModule } from './modules/taxonomy/taxonomy.module';
 import { SizeGuideModule } from './modules/size-guide/size-guide.module';
+import { ActivityModule } from './modules/activity/activity.module';
 import { OnApplicationShutdown } from '@nestjs/common';
 import { closeSharedRedis, sharedRedis } from './common/redis/shared-redis';
 
@@ -142,6 +143,8 @@ import { closeSharedRedis, sharedRedis } from './common/redis/shared-redis';
     StyleLibraryModule,
     TaxonomyModule,
     SizeGuideModule,
+    // Admin activity log: records every staff change (global interceptor).
+    ActivityModule,
     DisputesModule,
     ReturnsModule,
     AssistantModule,

@@ -68,6 +68,11 @@ describe('resolveConsoleCell', () => {
     expect(cell('POST', '/api/help/admin/articles')).toEqual({ resource: 'blogs', action: 'create' });
   });
 
+  it('the admin activity log is read with admin-management.view', () => {
+    expect(cell('GET', '/api/admin/activity')).toEqual({ resource: 'admin-management', action: 'view' });
+    expect(cell('GET', '/api/admin/activity/people')).toEqual({ resource: 'admin-management', action: 'view' });
+  });
+
   it('the settings history is read with settings.view', () => {
     expect(cell('GET', '/api/admin/settings/history')).toEqual({ resource: 'settings', action: 'view' });
   });
