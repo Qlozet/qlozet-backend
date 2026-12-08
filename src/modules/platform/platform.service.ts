@@ -9,6 +9,17 @@ import { CurrencyService } from '../currency/currency.service';
 import { Cron } from '@nestjs/schedule';
 import { UpdatePlatformSettingsDto } from './dto/update-settings.dto';
 import { setListingReviewMode } from '../products/customer-visibility';
+import { SettingsChange } from './schema/settings-change.schema';
+import { actorName, diffSettings, type SettingChange } from './settings-diff';
+
+/** Whoever is saving: the signed-in staff member (req.user). */
+export type SettingsActor = {
+  _id?: unknown;
+  id?: string;
+  full_name?: string;
+  username?: string;
+  email?: string;
+};
 
 @Injectable()
 export class PlatformService implements OnModuleInit {
@@ -18,6 +29,8 @@ export class PlatformService implements OnModuleInit {
     @InjectModel(PlatformSettings.name)
     private readonly model: Model<PlatformSettingsDocument>,
     private readonly currencyService: CurrencyService,
+    @InjectModel(SettingsChange.name)
+    private readonly changeModel: Model<SettingsChange>,
   ) {}
 
   @Cron('0 3 * * *', { timeZone: 'Africa/Lagos' }) // 3 AM daily
@@ -65,16 +78,91 @@ export class PlatformService implements OnModuleInit {
     return settings;
   }
 
+  /**
+   * Every settings save goes through here, and each one is written to the
+   * settings history with who made it and what each value was before.
+   */
   async update(
     dto: UpdatePlatformSettingsDto,
+    actor?: SettingsActor,
   ): Promise<PlatformSettingsDocument> {
+    const before = await this.model.findOne().lean();
     const settings = await this.model.findOneAndUpdate(
       {},
       dto as Partial<PlatformSettings>,
       { new: true, upsert: true },
     );
     setListingReviewMode(settings?.listing_review_mode);
+    await this.recordChanges(
+      diffSettings(
+        (before ?? {}) as unknown as Record<string, unknown>,
+        settings.toObject() as unknown as Record<string, unknown>,
+        Object.keys(dto ?? {}),
+      ),
+      actor,
+      'settings',
+    );
     return settings;
+  }
+
+  /**
+   * Writes one history entry. A failure is logged, never thrown: the
+   * setting is already saved, and the admin must not be told it wasn't.
+   */
+  private async recordChanges(
+    changes: SettingChange[],
+    actor: SettingsActor | undefined,
+    source: 'settings' | 'token_price_refresh',
+  ) {
+    if (!changes.length) return;
+    try {
+      const adminId = actor?._id ?? actor?.id;
+      await this.changeModel.create({
+        admin: adminId ? String(adminId) : null,
+        admin_name: actor ? actorName(actor) : 'System',
+        admin_email: actor?.email ?? null,
+        source,
+        changes,
+      });
+    } catch (err) {
+      this.logger.error(`Could not record a settings change: ${(err as Error).message}`);
+    }
+  }
+
+  /**
+   * The settings history, newest first. `keys` narrows it to entries that
+   * touched those settings (a key also matches its nested paths, so
+   * `token_price` finds `token_price.ngn.amount`); only those changes are
+   * returned in each entry.
+   */
+  async getHistory(opts: { keys?: string[]; page?: number; limit?: number }) {
+    const page = Math.max(1, Math.floor(opts.page || 1));
+    const limit = Math.min(100, Math.max(1, Math.floor(opts.limit || 20)));
+    const keys = (opts.keys ?? []).map((k) => k.trim()).filter(Boolean);
+    const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = keys.length
+      ? new RegExp(`^(${keys.map(escape).join('|')})(\\.|$)`)
+      : null;
+    const filter = pattern ? { 'changes.key': pattern } : {};
+    const [rows, total] = await Promise.all([
+      this.changeModel
+        .find(filter)
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      this.changeModel.countDocuments(filter),
+    ]);
+    const items = rows.map((r: any) => ({
+      id: String(r._id),
+      at: r.createdAt,
+      by: { id: r.admin ? String(r.admin) : null, name: r.admin_name, email: r.admin_email },
+      source: r.source,
+      changes: pattern
+        ? (r.changes ?? []).filter((c: SettingChange) => pattern.test(c.key))
+        : (r.changes ?? []),
+    }));
+    return { items, total, page, limit };
   }
 
   // The listing review mode is read synchronously by every customer product
@@ -125,8 +213,14 @@ export class PlatformService implements OnModuleInit {
     };
   }
 
-  async updateNgnTokenPrice() {
+  /**
+   * Re-converts the USD token price at today's rate. The daily cron runs it
+   * with no actor and is not recorded (a line a day would bury the history);
+   * the admin's Refresh button passes who pressed it and is.
+   */
+  async updateNgnTokenPrice(actor?: SettingsActor) {
     const settings = await this.getSettings();
+    const previousNgn = settings.token_price?.ngn?.amount ?? null;
     const usdPrice = settings.token_price.usd.amount;
 
     // Convert to NGN using your currency service
@@ -146,6 +240,13 @@ export class PlatformService implements OnModuleInit {
     settings.token_price.ngn.last_updated = new Date();
 
     await settings.save();
+    if (actor && previousNgn !== newNgnPrice) {
+      await this.recordChanges(
+        [{ key: 'token_price.ngn.amount', from: previousNgn, to: newNgnPrice }],
+        actor,
+        'token_price_refresh',
+      );
+    }
     return settings.token_price;
   }
 }

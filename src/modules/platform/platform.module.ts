@@ -5,6 +5,7 @@ import { PlatformController } from './platform.controller';
 import { PublicConfigController } from './public-config.controller';
 import { PlatformService } from './platform.service';
 import { PlatformSettings, PlatformSettingsSchema } from './schema/platformSettings.schema';
+import { SettingsChange, SettingsChangeSchema } from './schema/settings-change.schema';
 
 // Import modules for controller dependencies
 import { UmsModule } from '../ums/ums.module';
@@ -20,6 +21,7 @@ import { WalletsModule } from '../wallets/wallets.module';
   imports: [
     MongooseModule.forFeature([
       { name: PlatformSettings.name, schema: PlatformSettingsSchema },
+      { name: SettingsChange.name, schema: SettingsChangeSchema },
     ]),
     forwardRef(() => UmsModule),  // forwardRef: UmsModule ↔ PlatformModule circular
     CurrencyModule,     // provides CurrencyService (needed by PlatformService)

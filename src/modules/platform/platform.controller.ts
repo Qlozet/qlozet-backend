@@ -1015,8 +1015,8 @@ export class PlatformController {
   // setting name is dropped rather than silently written as a junk field.
   @UsePipes(new ValidationPipe({ transform: true, whitelist: true }))
   @ApiOperation({ summary: 'Update platform settings' })
-  async updateSettings(@Body() dto: UpdatePlatformSettingsDto) {
-    const result = await this.platformService.update(dto);
+  async updateSettings(@Body() dto: UpdatePlatformSettingsDto, @Req() req: any) {
+    const result = await this.platformService.update(dto, req.user);
     // Back to QoreID: manually approved vendors get their deadline to finish
     // the full checks (qoreid/manual-verification.ts). Safe to repeat.
     if (dto.vendor_verification_mode === 'qoreid') {
@@ -1029,6 +1029,28 @@ export class PlatformController {
   @ApiOperation({ summary: 'Get current platform settings' })
   async getSettings() {
     return this.platformService.getSettings();
+  }
+
+  @Roles(UserType.PLATFORM)
+  @Get('settings/history')
+  @ApiOperation({
+    summary: 'Settings history',
+    description:
+      'Who changed which platform setting, when, and from what to what. Newest first. `keys` (comma separated) narrows it to those settings, nested paths included. Append only.',
+  })
+  @ApiQuery({ name: 'keys', required: false })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  async settingsHistory(
+    @Query('keys') keys?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.platformService.getHistory({
+      keys: keys ? keys.split(',') : undefined,
+      page: Number(page) || 1,
+      limit: Number(limit) || 20,
+    });
   }
 
   @Roles(UserType.PLATFORM)
@@ -1048,7 +1070,7 @@ export class PlatformController {
   @Roles(UserType.PLATFORM)
   @ApiOperation({ summary: 'Update platform token price' })
   @Post('refresh-token-price')
-  async refreshTokenPrice() {
-    return this.platformService.updateNgnTokenPrice();
+  async refreshTokenPrice(@Req() req: any) {
+    return this.platformService.updateNgnTokenPrice(req.user);
   }
 }

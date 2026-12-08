@@ -68,6 +68,10 @@ describe('resolveConsoleCell', () => {
     expect(cell('POST', '/api/help/admin/articles')).toEqual({ resource: 'blogs', action: 'create' });
   });
 
+  it('the settings history is read with settings.view', () => {
+    expect(cell('GET', '/api/admin/settings/history')).toEqual({ resource: 'settings', action: 'view' });
+  });
+
   it('an unknown /admin route needs dashboard to read and settings to write', () => {
     expect(cell('GET', '/api/admin/some-new-report')).toEqual({ resource: 'dashboard', action: 'view' });
     expect(cell('GET', '/api/admin/measurements/accuracy')).toEqual({ resource: 'dashboard', action: 'view' });

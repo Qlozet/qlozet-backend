@@ -564,8 +564,8 @@ export class UserController {
     status: 200,
     description: 'Payout settings updated successfully',
   })
-  async update(@Body() dto: UpdatePlatformSettingsDto) {
-    return await this.platformService.update(dto);
+  async update(@Body() dto: UpdatePlatformSettingsDto, @Req() req: any) {
+    return await this.platformService.update(dto, req.user);
   }
 
   @Roles(UserType.CUSTOMER)
