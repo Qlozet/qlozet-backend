@@ -84,6 +84,16 @@ export class BusinessController {
   }
 
   @Public()
+  @Get('public/showcase')
+  @ApiOperation({
+    summary: 'Home store showcase (Public)',
+    description: 'A few random approved stores, each with up to 3 active products. Same shape as /users/vendors with no params, for signed-out shoppers (following is false).',
+  })
+  async getPublicShowcase() {
+    return this.businessService.getRandomBusinesses(null);
+  }
+
+  @Public()
   @Get('public/:id')
   @ApiOperation({
     summary: 'Get vendor storefront profile (Public)',

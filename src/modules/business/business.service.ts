@@ -2094,8 +2094,9 @@ export class BusinessService {
     };
   }
 
-  async getRandomBusinesses(user: string, limit = 5) {
-    const userObjectId = new Types.ObjectId(user);
+  /** `user` is null for a signed-out shopper (home showcase): following is false. */
+  async getRandomBusinesses(user: string | null, limit = 5) {
+    const userObjectId = user ? new Types.ObjectId(user) : null;
 
     return this.businessModel.aggregate([
       /**
@@ -2235,9 +2236,9 @@ export class BusinessService {
             },
           },
 
-          following: {
-            $in: [userObjectId, { $ifNull: ['$followers', []] }],
-          },
+          following: userObjectId
+            ? { $in: [userObjectId, { $ifNull: ['$followers', []] }] }
+            : { $literal: false },
 
           followers_count: {
             $size: { $ifNull: ['$followers', []] },
