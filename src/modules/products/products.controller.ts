@@ -408,6 +408,17 @@ export class ProductsController {
     };
   }
 
+  @Get(':id/manage')
+  @Roles(UserType.VENDOR)
+  @ApiOperation({
+    summary: "One of your store's listings, live or not (for editing)",
+    description:
+      'GET /products/:id is the shop view and 404s drafts and listings in review; vendor editors load from here.',
+  })
+  async findOwn(@Param('id') id: string, @Req() req: any) {
+    return this.productService.findOwnForVendor(id, req.business?.id);
+  }
+
   @Delete(':id')
   @Roles(UserType.VENDOR, UserType.ADMIN)
   @VendorRoles(...vendorRolesFor('products.manage'))

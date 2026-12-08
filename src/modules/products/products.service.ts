@@ -277,6 +277,26 @@ export class ProductService {
   }
 
   /**
+   * One of the store's own listings, whatever its state (draft, in review,
+   * rejected, store not approved yet), for the vendor's editors and product
+   * page. GET /products/:id is the shop's and treats a listing that isn't
+   * live as not found, which opened every edit form empty.
+   */
+  async findOwnForVendor(id: string, businessId: string): Promise<any> {
+    if (!Types.ObjectId.isValid(id)) throw new NotFoundException('Product not found');
+    const [product, thresholds] = await Promise.all([
+      this.findById(id),
+      this.getStockThresholds(),
+    ]);
+    const owner = (product.business as any)?._id ?? product.business;
+    if ((product as any).deleted_at || String(owner) !== String(businessId)) {
+      throw new NotFoundException('Product not found');
+    }
+    const reason = await this.whyNotLive(product);
+    return { ...withAvailability(product, thresholds), live: !reason, not_live_reason: reason };
+  }
+
+  /**
    * The server's sign-in secret (ACCESS_SECRET, as the auth guards use).
    * Preview signatures carry their own purpose tag, so one can never pass as
    * a sign-in token or the other way round.
