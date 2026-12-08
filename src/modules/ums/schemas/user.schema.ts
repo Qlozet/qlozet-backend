@@ -1,5 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document, Schema as MongooseSchema, Types } from 'mongoose';
+import type { FitNote } from '../../../common/utils/fit-notes';
 
 export type UserDocument = User & Document;
 
@@ -199,6 +200,9 @@ export class User extends Document {
         method: { type: String, default: null },
         // Last time the numbers changed (createdAt never moves on an edit).
         updated_at: { type: Date, default: null },
+        // How earlier pieces fit, kept with the customer's consent
+        // (common/utils/fit-notes.ts). About the garment, never the body.
+        fit_notes: { type: [Object], default: [] },
       },
     ],
     default: [],
@@ -216,6 +220,7 @@ export class User extends Document {
     > | null;
     method?: 'manual' | 'estimate' | 'mixed' | 'scan' | 'photo' | null;
     updated_at?: Date | null;
+    fit_notes?: FitNote[];
   }[];
 
   @Prop({

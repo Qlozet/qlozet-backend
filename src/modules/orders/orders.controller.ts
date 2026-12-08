@@ -639,6 +639,8 @@ export class OrderController {
       comment?: string;
       /** e.g. [{ area: 'chest', problem: 'tight' }]; ignored when perfect. */
       issues?: { area: string; problem: string }[];
+      /** Keep the issues as fit notes for the next tailor (customer's choice). */
+      save_fit_notes?: boolean;
     },
     @Req() req: any,
   ) {

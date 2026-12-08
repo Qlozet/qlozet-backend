@@ -180,6 +180,7 @@ import { Ticket, TicketStatus } from '../ticket/schema/ticket.schema';
 import { isCustomerVisible } from '../products/customer-visibility';
 import { hasUsableMeasurements, NO_MEASUREMENTS_MESSAGE } from '../../common/utils/usable-measurements';
 import { cleanFitIssues, isMadeToFit, type FitIssue } from './fit-feedback';
+import { fitNotesForTailor, mergeFitNotes } from '../../common/utils/fit-notes';
 import {
   checkGarment,
   garmentKindOf,
@@ -2205,6 +2206,7 @@ export class OrderService {
         updated_by_customer_at: i.body_profile.updated_by_customer_at ?? null,
         body_type: i.body_profile.body_type ?? null,
         fit_preferences: i.body_profile.fit_preferences ?? [],
+        fit_notes: fitNotesForTailor(i.body_profile.fit_notes),
       }));
 
     // This vendor's questions about the measurements, and the answers.
@@ -2242,6 +2244,7 @@ export class OrderService {
           updated_by_customer_at: snapshot.updated_by_customer_at ?? null,
           body_type: snapshot.body_type ?? null,
           fit_preferences: snapshot.fit_preferences ?? [],
+          fit_notes: fitNotesForTailor(snapshot.fit_notes),
           items: itemProfiles,
           questions,
         },
@@ -2266,6 +2269,7 @@ export class OrderService {
           updated_by_customer_at: first.updated_by_customer_at,
           body_type: first.body_type,
           fit_preferences: first.fit_preferences,
+          fit_notes: first.fit_notes,
           items: itemProfiles,
           questions,
         },
@@ -2286,6 +2290,7 @@ export class OrderService {
         // Embedded sets only carry createdAt; expose it as updatedAt for the UI.
         updatedAt: active.updatedAt ?? active.createdAt ?? null,
         measurements: active.measurements || {},
+        fit_notes: fitNotesForTailor(active.fit_notes),
       },
     };
   }
@@ -4013,6 +4018,8 @@ export class OrderService {
       fit: 'perfect' | 'minor_issues' | 'poor';
       comment?: string;
       issues?: { area: string; problem: string }[];
+      /** Keep the issues as fit notes on the set the piece was made to. */
+      save_fit_notes?: boolean;
     },
   ) {
     if (!['perfect', 'minor_issues', 'poor'].includes(dto.fit)) {
@@ -4063,7 +4070,49 @@ export class OrderService {
           this.logger.warn(`fit_stats increment failed: ${e?.message}`),
         );
     }
-    return { message: 'Thanks — your fit feedback helps us match you better.', data: (order as any).fit_feedback };
+    const fitNotes =
+      dto.save_fit_notes === true && issues.length
+        ? await this.saveFitNotes(customerId, order, fitted, issues)
+        : null;
+
+    return {
+      message: fitNotes
+        ? `Thanks. Your next tailor will see this with your ${fitNotes.set_name} measurements.`
+        : 'Thanks — your fit feedback helps us match you better.',
+      data: { ...(order as any).fit_feedback, fit_notes_saved: fitNotes },
+    };
+  }
+
+  /**
+   * Keeps fit check-in issues as notes on the measurement set the piece was
+   * made to (its frozen set name; else the active set), so the next tailor
+   * sees them. Never fails the check-in: the feedback is already saved.
+   */
+  private async saveFitNotes(
+    customerId: string,
+    order: any,
+    fitted: any,
+    issues: FitIssue[],
+  ): Promise<{ set_name: string; count: number } | null> {
+    try {
+      const setName =
+        fitted?.body_profile?.set_name ??
+        order?.customer_body_profile?.set_name ??
+        null;
+      const user = await this.userModel.findById(customerId).select('measurementSets');
+      const set: any = chooseSet((user as any)?.measurementSets, setName);
+      if (!user || !set) return null;
+      set.fit_notes = mergeFitNotes(set.fit_notes, issues, {
+        garment: fitted?.measurement_check?.garment ?? null,
+        order_reference: order.reference,
+      });
+      user.markModified('measurementSets');
+      await user.save();
+      return { set_name: set.name, count: set.fit_notes.length };
+    } catch (e: any) {
+      this.logger.warn(`Fit notes not saved for ${order?.reference}: ${e?.message}`);
+      return null;
+    }
   }
 
   /**

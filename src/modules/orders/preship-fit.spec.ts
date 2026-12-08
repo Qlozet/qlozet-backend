@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 import { BadRequestException } from '@nestjs/common';
 import { OrderService } from './orders.service';
 import { OrderSchema } from './schemas/orders.schema';
+import { UserSchema } from '../ums/schemas/user.schema';
 import { MemoryMongo, stubLogger } from '../../test-utils/memory-mongo';
 
 /**
@@ -13,6 +14,7 @@ import { MemoryMongo, stubLogger } from '../../test-utils/memory-mongo';
 describe('pre-ship checkpoint & fit feedback', () => {
   const mongo = new MemoryMongo();
   let orderModel: any;
+  let userModel: any;
   let service: any;
   let notify: jest.Mock;
   let bizUpdate: jest.Mock;
@@ -23,6 +25,7 @@ describe('pre-ship checkpoint & fit feedback', () => {
   beforeAll(async () => {
     await mongo.start();
     orderModel = mongo.model('Order', OrderSchema);
+    userModel = mongo.model('User', UserSchema);
   }, 120_000);
 
   afterAll(async () => {
@@ -46,6 +49,7 @@ describe('pre-ship checkpoint & fit feedback', () => {
         { key: 'quality_check', label: 'Quality check', description: '' },
       ],
       orderModel,
+      userModel,
       notificationsService: { create: notify },
       businessModel: {
         findById: () => ({
@@ -213,6 +217,73 @@ describe('pre-ship checkpoint & fit feedback', () => {
           fit: 'excellent' as any,
         }),
       ).rejects.toThrow(/must be/i);
+    });
+
+    describe('fit notes', () => {
+      const makeCustomer = () =>
+        userModel.create({
+          _id: customerId,
+          type: 'customer',
+          full_name: 'Ada Obi',
+          email: `c${Math.random().toString(36).slice(2, 8)}@test.dev`,
+          measurementSets: [
+            { name: 'Me', active: true, measurements: { waist: 80 } },
+            { name: 'For Tolu', active: false, measurements: { waist: 70 } },
+          ],
+        });
+
+      beforeEach(async () => {
+        await userModel.deleteMany({});
+        await makeCustomer();
+      });
+
+      const notesOn = async (setName: string) => {
+        const u = await userModel.findById(customerId).lean();
+        return u.measurementSets.find((s: any) => s.name === setName).fit_notes;
+      };
+
+      it('saves the issues on the set the piece was made to, when asked', async () => {
+        const order = await makeBespoke({
+          status: 'completed',
+          items: [{ business: businessId, product: new Types.ObjectId() }],
+          customer_body_profile: { measurements: { waist: 70 }, unit: 'cm', set_name: 'For Tolu' },
+        });
+        const res = await service.submitFitFeedback(order.reference, customerId.toString(), {
+          fit: 'minor_issues',
+          issues: [{ area: 'sleeve_length', problem: 'long' }],
+          save_fit_notes: true,
+        });
+
+        expect(res.data.fit_notes_saved).toEqual({ set_name: 'For Tolu', count: 1 });
+        expect(await notesOn('For Tolu')).toEqual([
+          expect.objectContaining({ area: 'sleeve_length', problem: 'long', order_reference: order.reference }),
+        ]);
+        expect(await notesOn('Me')).toEqual([]);
+      });
+
+      it('keeps nothing unless the customer agrees', async () => {
+        const order = await delivered();
+        const res = await service.submitFitFeedback(order.reference, customerId.toString(), {
+          fit: 'poor',
+          issues: [{ area: 'waist', problem: 'tight' }],
+        });
+        expect(res.data.fit_notes_saved).toBeNull();
+        expect(await notesOn('Me')).toEqual([]);
+      });
+
+      it('shows the tailor the notes frozen with the order', async () => {
+        const order = await makeBespoke({
+          items: [{ business: businessId, product: new Types.ObjectId() }],
+          customer_body_profile: {
+            measurements: { waist: 80 },
+            unit: 'cm',
+            set_name: 'Me',
+            fit_notes: [{ area: 'waist', problem: 'tight', created_at: new Date() }],
+          },
+        });
+        const saved = await orderModel.findById(order._id).lean();
+        expect(saved.customer_body_profile.fit_notes).toHaveLength(1);
+      });
     });
   });
 });

@@ -258,6 +258,8 @@ export class OrderItem {
     /** manual | estimate | mixed | scan; null for older sets. */
     method?: string | null;
     measured_at?: Date | null;
+    /** How earlier pieces fit (common/utils/fit-notes.ts). */
+    fit_notes?: Record<string, any>[];
     /** Set when the customer corrected these numbers for this order. */
     updated_by_customer_at?: Date | null;
   } | null;
@@ -692,6 +694,7 @@ export class Order {
       method: { type: String, default: null },
       measured_at: { type: Date, default: null },
       updated_by_customer_at: { type: Date, default: null },
+      fit_notes: { type: [Object], default: [] },
     },
     default: null,
   })
@@ -707,6 +710,7 @@ export class Order {
     method?: string | null;
     measured_at?: Date | null;
     updated_by_customer_at?: Date | null;
+    fit_notes?: Record<string, any>[];
   };
 
   /**

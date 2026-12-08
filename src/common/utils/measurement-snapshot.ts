@@ -7,6 +7,8 @@
  * gets the same picture: the numbers, how they were taken, and when.
  */
 
+import { readFitNotes, type FitNote } from './fit-notes';
+
 /** How a set was taken, as far as Qlozet knows. */
 // photo: read from a tailor's measurement book (or a document) and checked
 // by the customer before saving.
@@ -25,6 +27,8 @@ export interface MeasurementSnapshot {
   method: MeasurementMethod | null;
   /** When the set was last taken or edited. */
   measured_at: Date | null;
+  /** How earlier pieces made to this set fit (fit-notes.ts), frozen with it. */
+  fit_notes: FitNote[];
 }
 
 /**
@@ -69,5 +73,6 @@ export function measurementSnapshot(customer: any, set: any): MeasurementSnapsho
     tailoring_meta: set.tailoring_meta ?? null,
     method: setMethod(set),
     measured_at: set.updated_at ?? set.createdAt ?? null,
+    fit_notes: readFitNotes(set.fit_notes),
   };
 }

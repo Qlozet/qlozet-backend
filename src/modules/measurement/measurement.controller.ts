@@ -595,6 +595,19 @@ export class MeasurementController {
   }
 
   @Roles(UserType.CUSTOMER)
+  @Delete('users/sets/:name/fit-notes/:area')
+  @ApiOperation({ summary: 'Remove one fit note from a measurement set' })
+  @ApiParam({ name: 'name', description: 'Name of the measurement set' })
+  @ApiParam({ name: 'area', description: 'The note to remove, e.g. sleeve_length' })
+  async removeFitNote(
+    @Param('name') name: string,
+    @Param('area') area: string,
+    @Req() req: any,
+  ) {
+    return this.userService.removeFitNote(req.user.id, name, area);
+  }
+
+  @Roles(UserType.CUSTOMER)
   @Delete('users/sets/:name')
   @ApiOperation({ summary: 'Delete a measurement set by name' })
   @ApiParam({ name: 'name', description: 'Name of the measurement set to delete' })

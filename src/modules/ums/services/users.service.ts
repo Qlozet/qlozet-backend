@@ -1,3 +1,4 @@
+import { readFitNotes } from '../../../common/utils/fit-notes';
 import { ADMIN_COUNTED_ORDER, IS_ADMIN_COUNTED_ORDER } from '../../orders/admin-order-scope';
 import {
   BadRequestException,
@@ -1868,6 +1869,23 @@ export class UserService {
       phone_number: user.phone_number,
       ...set,
     };
+  }
+
+  /** Drops one fit note (by area) from a set; the rest stay. */
+  async removeFitNote(userId: string, setName: string, area: string) {
+    const user = await this.userModel.findById(userId);
+    if (!user) throw new NotFoundException('User not found');
+    const set: any = user.measurementSets?.find((s) => s.name === setName);
+    if (!set)
+      throw new NotFoundException(`Measurement set "${setName}" not found`);
+    const before = readFitNotes(set.fit_notes);
+    const after = before.filter((n) => n.area !== area);
+    if (after.length === before.length)
+      throw new NotFoundException('That fit note is not on this set.');
+    set.fit_notes = after;
+    user.markModified('measurementSets');
+    await user.save();
+    return { set_name: set.name, fit_notes: after };
   }
 
   async deleteMeasurementSet(userId: string, setName: string) {
