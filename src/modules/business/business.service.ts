@@ -51,7 +51,8 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { LogisticsService } from '../logistics/logistics.service';
 import { User, UserDocument } from '../ums/schemas';
 import { PaginationQueryType } from 'src/common/types/pagination.type';
-import { ProductService } from '../products/products.service';
+import { ProductService } from '../products/products.service';
+import { computeAvailability } from '../products/product-availability';
 import { Order, OrderDocument } from '../orders/schemas/orders.schema';
 import {
   BusinessEarning,
@@ -1989,6 +1990,13 @@ export class BusinessService {
                 default_styles_price: 1,
                 'clothing.type': 1,
                 'fabric.sold_by': 1,
+                // Stock, for the Low stock / Sold out badge; read by
+                // withShowcaseStock and dropped before the answer goes out.
+                'clothing.color_variants.variants.stock': 1,
+                'accessory.variants.stock': 1,
+                'accessory.in_stock': 1,
+                'fabric.yard_length': 1,
+                'fabric.min_cut': 1,
                 images: { $slice: ['$images', 1] },
                 ratings: 1,
                 average_rating: 1,
@@ -2094,8 +2102,9 @@ export class BusinessService {
             base_price: 1,
             discounted_price: 1,
             default_styles_price: 1,
-            clothing: { type: 1 },
-            fabric: { sold_by: 1 },
+            clothing: { type: 1, color_variants: { variants: { stock: 1 } } },
+            accessory: { variants: { stock: 1 }, in_stock: 1 },
+            fabric: { sold_by: 1, yard_length: 1, min_cut: 1 },
             images: 1,
           },
         },
@@ -2103,7 +2112,7 @@ export class BusinessService {
     ]);
 
     return {
-      data: vendors,
+      data: await this.withShowcaseStock(vendors),
       total,
       page,
       limit,
@@ -2111,11 +2120,38 @@ export class BusinessService {
     };
   }
 
+  /**
+   * Gives each showcase product its `availability` ({ state, in_stock,
+   * low_stock }) for the Low stock / Sold out badge, worked out the same
+   * way as product lists (products/product-availability.ts), then drops the
+   * raw stock counts the lists fetched for it.
+   */
+  private async withShowcaseStock(vendors: any[]): Promise<any[]> {
+    const s: any = await this.platformSettingsModel.findOne().lean().catch(() => null);
+    const thresholds = {
+      lowStock: s?.low_stock_threshold ?? 5,
+      lowFabricYards: s?.low_fabric_yards ?? 0,
+    };
+    return (vendors ?? []).map((v) => ({
+      ...v,
+      products: (v.products ?? []).map((p: any) => {
+        const a = computeAvailability(p, thresholds);
+        const { accessory: _accessory, ...rest } = p;
+        return {
+          ...rest,
+          clothing: p.clothing ? { type: p.clothing.type } : undefined,
+          fabric: p.fabric ? { sold_by: p.fabric.sold_by } : undefined,
+          availability: { state: a.state, in_stock: a.in_stock, low_stock: a.low_stock },
+        };
+      }),
+    }));
+  }
+
   /** `user` is null for a signed-out shopper (home showcase): following is false. */
   async getRandomBusinesses(user: string | null, limit = 5) {
     const userObjectId = user ? new Types.ObjectId(user) : null;
 
-    return this.businessModel.aggregate([
+    const rows = await this.businessModel.aggregate([
       /**
        * 🔹 MATCH: Only approved/verified businesses
        */
@@ -2184,6 +2220,13 @@ export class BusinessService {
                 default_styles_price: 1,
                 'clothing.type': 1,
                 'fabric.sold_by': 1,
+                // Stock, for the Low stock / Sold out badge; read by
+                // withShowcaseStock and dropped before the answer goes out.
+                'clothing.color_variants.variants.stock': 1,
+                'accessory.variants.stock': 1,
+                'accessory.in_stock': 1,
+                'fabric.yard_length': 1,
+                'fabric.min_cut': 1,
                 images: { $slice: ['$images', 1] },
 
                 ratings: 1,
@@ -2304,13 +2347,15 @@ export class BusinessService {
             base_price: 1,
             discounted_price: 1,
             default_styles_price: 1,
-            clothing: { type: 1 },
-            fabric: { sold_by: 1 },
+            clothing: { type: 1, color_variants: { variants: { stock: 1 } } },
+            accessory: { variants: { stock: 1 }, in_stock: 1 },
+            fabric: { sold_by: 1, yard_length: 1, min_cut: 1 },
             images: 1,
           },
         },
       },
     ]);
+    return this.withShowcaseStock(rows);
   }
   async getSingleBusiness(userId: string, businessId: string) {
     const userObjectId = new Types.ObjectId(userId);
