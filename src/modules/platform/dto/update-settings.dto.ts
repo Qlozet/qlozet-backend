@@ -439,6 +439,16 @@ export class UpdatePlatformSettingsDto {
   analyze_reference_token_price?: number;
 
   @ApiPropertyOptional({
+    description:
+      'Tokens a vendor pays to draw a custom style as a sketch. 0 makes it free.',
+    example: 10,
+  })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  style_sketch_token_price?: number;
+
+  @ApiPropertyOptional({
     description: 'Require auth for the AI-ask feature',
     example: false,
   })

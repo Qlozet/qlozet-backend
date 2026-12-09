@@ -178,43 +178,59 @@ export class ProductsController {
       throw new BadRequestException('Vendor business ID is missing from your session.');
     }
 
-    const tokenPrice = 10;
-    
     // Lazily load services to avoid circular dependency
     const tokenService = this.moduleRef.get(TokenService, { strict: false });
     const styleLibraryService = this.moduleRef.get(StyleLibraryService, { strict: false });
-    
-    // Check balance
-    const balance = await tokenService.balance(businessId, undefined);
-    if (balance < tokenPrice) {
-      throw new BadRequestException(`Insufficient tokens. This feature costs ${tokenPrice} tokens. Please fund your wallet.`);
+
+    // The price is an admin setting (style_sketch_token_price); 0 = free.
+    const tokenPrice = Number(await tokenService.priceFor('generate_style')) || 0;
+
+    // Charge the store's token wallet BEFORE generating. spend() is atomic
+    // (only takes tokens if the balance covers them), so two sketches at once
+    // can't overdraw it, and we never pay for an image we then can't charge.
+    let remaining = await tokenService.balance(businessId, undefined);
+    if (tokenPrice > 0) {
+      if (remaining < tokenPrice) {
+        throw new BadRequestException(`Insufficient tokens. This feature costs ${tokenPrice} tokens. Please fund your wallet.`);
+      }
+      try {
+        const wallet = await tokenService.spend('generate_style', businessId, undefined, tokenPrice);
+        remaining = wallet?.tokens ?? remaining - tokenPrice;
+      } catch (e: any) {
+        if (e instanceof BadRequestException) {
+          throw new BadRequestException(`Insufficient tokens. This feature costs ${tokenPrice} tokens. Please fund your wallet.`);
+        }
+        throw e;
+      }
     }
 
-    // Generate image
-    const imageUrl = await styleLibraryService.generateStyleImage(
-      body.name,
-      body.category,
-      body.description,
-    );
+    let imageUrl: string | undefined;
+    try {
+      imageUrl = await styleLibraryService.generateStyleImage(
+        body.name,
+        body.category,
+        body.description,
+      );
+    } catch {
+      imageUrl = undefined;
+    }
 
     if (!imageUrl) {
-      throw new BadRequestException('Failed to generate image. Please try again.');
+      // No sketch: give the tokens back.
+      if (tokenPrice > 0) {
+        await tokenService
+          .refund('generate_style', businessId, undefined, tokenPrice)
+          .catch(() => undefined);
+      }
+      throw new BadRequestException('Failed to generate image. Please try again. Your tokens were not used.');
     }
-
-    // Deduct tokens
-    await tokenService.spend(
-      'generate_style',
-      businessId,
-      undefined,
-      tokenPrice,
-    );
 
     return {
       message: 'Image generated successfully',
       data: {
         url: imageUrl,
         tokens_deducted: tokenPrice,
-        remaining_balance: balance - tokenPrice,
+        remaining_balance: remaining,
       },
     };
   }

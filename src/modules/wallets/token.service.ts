@@ -20,6 +20,17 @@ import { PlatformService } from '../platform/platform.service';
 import { TransactionService } from '../transactions/transactions.service';
 import { TransactionType, TransactionStatus } from '../transactions/schema/transaction.schema';
 
+/** The AI features paid for in tokens; each has a price in the admin settings. */
+export type TokenFeature =
+  | 'video'
+  | 'image'
+  | 'edit'
+  | 'prediction'
+  | 'ai_ask'
+  | 'outfit'
+  | 'analyze'
+  | 'generate_style';
+
 @Injectable()
 export class TokenService {
   constructor(
@@ -146,26 +157,29 @@ export class TokenService {
     return granted;
   }
 
-  async spend(
-    type: 'video' | 'image' | 'edit' | 'prediction' | 'ai_ask' | 'outfit' | 'analyze' | 'generate_style',
-    business?: string,
-    customer?: string,
-    amountOverride?: number,
-  ) {
-    const settings = await this.platformService.getSettings();
-
-    const priceMap = {
+  /** What one use of a feature costs, in tokens, from the admin settings. */
+  async priceFor(type: TokenFeature): Promise<number> {
+    const settings: any = await this.platformService.getSettings();
+    const priceMap: Record<TokenFeature, number | undefined> = {
       image: settings.image_measurement_token_price,
       video: settings.video_measurement_token_price,
       prediction: settings.run_prediction_token_price,
       edit: settings.edit_garment_token_price,
       ai_ask: settings.ai_ask_token_price,
       outfit: settings.outfit_generation_token_price,
-      analyze: (settings as any).analyze_reference_token_price ?? 10,
-      generate_style: 10,
+      analyze: settings.analyze_reference_token_price ?? 10,
+      generate_style: settings.style_sketch_token_price ?? 10,
     };
+    return priceMap[type] ?? settings.edit_garment_token_price;
+  }
 
-    const amount = amountOverride ?? priceMap[type] ?? settings.edit_garment_token_price;
+  async spend(
+    type: TokenFeature,
+    business?: string,
+    customer?: string,
+    amountOverride?: number,
+  ) {
+    const amount = amountOverride ?? (await this.priceFor(type));
 
     // Customer wallets are stored as { customer: id, business: null }.
     // If both are provided, prefer customer to avoid a query mismatch.
@@ -206,25 +220,12 @@ export class TokenService {
    * the customer's tokens). Mirrors spend()'s price map and wallet resolution.
    */
   async refund(
-    type: 'video' | 'image' | 'edit' | 'prediction' | 'ai_ask' | 'outfit' | 'analyze' | 'generate_style',
+    type: TokenFeature,
     business?: string,
     customer?: string,
     amountOverride?: number,
   ) {
-    const settings = await this.platformService.getSettings();
-
-    const priceMap = {
-      image: settings.image_measurement_token_price,
-      video: settings.video_measurement_token_price,
-      prediction: settings.run_prediction_token_price,
-      edit: settings.edit_garment_token_price,
-      ai_ask: settings.ai_ask_token_price,
-      outfit: settings.outfit_generation_token_price,
-      analyze: (settings as any).analyze_reference_token_price ?? 10,
-      generate_style: 10,
-    };
-
-    const amount = amountOverride ?? priceMap[type] ?? settings.edit_garment_token_price;
+    const amount = amountOverride ?? (await this.priceFor(type));
     if (!amount || amount <= 0) return null;
 
     const tokenWalletFilter: any = {};

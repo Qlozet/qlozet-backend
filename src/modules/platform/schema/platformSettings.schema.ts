@@ -97,6 +97,11 @@ export class PlatformSettings extends Document {
   @Prop({ type: Number, default: 10 })
   analyze_reference_token_price: number;
 
+  // A vendor drawing a custom style (collar, sleeve...) as a sketch. Runs
+  // gpt-image-2 once per sketch. Was hard-coded at 10 in products.controller.
+  @Prop({ type: Number, default: 10 })
+  style_sketch_token_price: number;
+
   @Prop({ type: Boolean, default: false })
   ai_ask_requires_auth: boolean;
 
