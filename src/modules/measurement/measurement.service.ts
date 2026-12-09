@@ -582,6 +582,11 @@ export class MeasurementService {
           );
         }),
       ]);
+    } catch (err) {
+      // A failed or timed-out call often means the connection went stale (the
+      // Space restarted): the next call reconnects instead of hanging again.
+      this.gradio.clearClient(spaceId);
+      throw err;
     } finally {
       if (timer) clearTimeout(timer);
     }

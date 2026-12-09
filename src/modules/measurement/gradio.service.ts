@@ -5,7 +5,16 @@ import path from 'node:path';
 @Injectable()
 export class GradioService {
   private readonly logger = new Logger(GradioService.name);
-  private clients = new Map<string, any>();
+  private clients = new Map<string, { client: any; at: number }>();
+
+  /**
+   * How long a connection is reused. A Space that restarts (a push, a crash,
+   * HF moving it) leaves a connection to a copy that no longer exists, and a
+   * call on it waits until the time limit. Reconnecting this often bounds
+   * that to calls made in the first minutes after a restart; callers also
+   * drop the connection after any failure (clearClient).
+   */
+  static readonly MAX_AGE_MS = 30 * 60 * 1000;
 
   /**
    * Get or initialize Gradio Client for a specific space.
@@ -13,7 +22,9 @@ export class GradioService {
    */
   async getClient(spaceId: string): Promise<any> {
     const existing = this.clients.get(spaceId);
-    if (existing) return existing;
+    if (existing && Date.now() - existing.at < GradioService.MAX_AGE_MS) {
+      return existing.client;
+    }
 
     this.logger.log(`Connecting to Gradio space: ${spaceId}`);
 
@@ -24,7 +35,7 @@ export class GradioService {
       token: `hf_${process.env.HUGGING_FACE_TOKEN}`,
     });
 
-    this.clients.set(spaceId, client);
+    this.clients.set(spaceId, { client, at: Date.now() });
     this.logger.log(`Connected to Gradio space: ${spaceId}`);
     return client;
   }
