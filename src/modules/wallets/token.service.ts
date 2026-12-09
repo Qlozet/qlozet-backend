@@ -29,6 +29,7 @@ export type TokenFeature =
   | 'ai_ask'
   | 'outfit'
   | 'analyze'
+  | 'back_view'
   | 'generate_style';
 
 @Injectable()
@@ -169,6 +170,7 @@ export class TokenService {
       outfit: settings.outfit_generation_token_price,
       analyze: settings.analyze_reference_token_price ?? 10,
       generate_style: settings.style_sketch_token_price ?? 10,
+      back_view: settings.back_view_token_price ?? settings.edit_garment_token_price,
     };
     return priceMap[type] ?? settings.edit_garment_token_price;
   }

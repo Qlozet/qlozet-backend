@@ -497,19 +497,26 @@ export class MeasurementController {
     const actor = customer ? await this.userService.findById(customer) : null;
     const isPlatformAdmin = actor?.type === UserType.PLATFORM;
 
+    // A back view has its own price (back_view_token_price, falling back to
+    // the edit price when unset).
+    const feature = payload.view === 'back' ? 'back_view' : 'edit';
+    let charged = 0;
     if (!isPlatformAdmin) {
-      const [settings, tokenBalance] = await Promise.all([
-        this.platformService.getSettings(),
+      const [price, tokenBalance] = await Promise.all([
+        this.tokenService.priceFor(feature),
         this.tokenService.balance(business, customer),
       ]);
-      if (tokenBalance < settings.edit_garment_token_price) {
+      charged = Number(price) || 0;
+      if (tokenBalance < charged) {
         throw new BadRequestException(
           'Insufficient tokens, please fund your wallet',
         );
       }
 
       // Pre-deduct tokens before queuing
-      await this.tokenService.spend('edit', business, customer);
+      if (charged > 0) {
+        await this.tokenService.spend(feature, business, customer, charged);
+      }
     }
 
     return this.outfitService.queueEditGarmentGeneration({
@@ -517,7 +524,10 @@ export class MeasurementController {
       business,
       customer,
       // Nothing was charged, so a failure refunds nothing.
-      unbilled: isPlatformAdmin || undefined,
+      unbilled: isPlatformAdmin || charged === 0 || undefined,
+      // What was taken, so a failed job gives back exactly that even if the
+      // admin changes the price while it runs.
+      charged_tokens: charged,
     });
     // return this.measurement.editGarmentWithImageEditor(payload);
   }

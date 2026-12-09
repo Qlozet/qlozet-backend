@@ -102,6 +102,11 @@ export class PlatformSettings extends Document {
   @Prop({ type: Number, default: 10 })
   style_sketch_token_price: number;
 
+  // Turning a design round to see its back. Unset (null) = the edit price,
+  // which is what back views cost before they had their own price.
+  @Prop({ type: Number, default: null })
+  back_view_token_price: number | null;
+
   @Prop({ type: Boolean, default: false })
   ai_ask_requires_auth: boolean;
 

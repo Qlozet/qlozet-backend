@@ -117,6 +117,7 @@ Grouped by concern. "Used by" is where the value is actually read at runtime.
 | `ai_ask_token_price` | number (tokens) | `0` | `wallets/token.service.ts` |
 | `analyze_reference_token_price` | number (tokens) | `10` | `measurement.*`, `wallets/token.service.ts` |
 | `style_sketch_token_price` | number (tokens) | `10` | `products.controller.ts` (vendor style sketch), `wallets/token.service.ts` |
+| `back_view_token_price` | number (tokens) or null | `null` (= `edit_garment_token_price`) | `measurement.controller.ts` (edit-garment-image, `view: 'back'`), `wallets/token.service.ts` |
 | `ai_ask_requires_auth` | boolean | `false` | `recommendations/router/router.controller.ts` | Gate the AI-ask feature behind auth |
 
 ### Token price (FX)

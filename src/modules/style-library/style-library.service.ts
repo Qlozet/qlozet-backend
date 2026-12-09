@@ -22,6 +22,21 @@ import seedData = require('./data/seed-styles.json');
 import { Product, ProductDocument } from '../products/schemas/product.schema';
 import { CloudinaryService } from '../cloudinary/cloudinary.service';
 
+const STYLE_IMAGE_QUALITIES = ['low', 'medium', 'high', 'auto'] as const;
+type StyleImageQuality = (typeof STYLE_IMAGE_QUALITIES)[number];
+
+/**
+ * The gpt-image quality for style sketches (vendor custom styles and the
+ * platform style library), from STYLE_IMAGE_QUALITY. Anything unset or
+ * unknown is 'medium', so a typo in the secret can't jump to 'high'.
+ */
+export function styleImageQuality(raw?: string): StyleImageQuality {
+  const v = String(raw ?? '').trim().toLowerCase();
+  return (STYLE_IMAGE_QUALITIES as readonly string[]).includes(v)
+    ? (v as StyleImageQuality)
+    : 'medium';
+}
+
 @Injectable()
 export class StyleLibraryService implements OnModuleInit {
   /**
@@ -512,6 +527,9 @@ export class StyleLibraryService implements OnModuleInit {
         prompt,
         n: 1,
         size: '1024x1024',
+        // Plain line sketches; 'low' is about a quarter of the cost of
+        // 'medium'. A Fly secret, not a deploy: STYLE_IMAGE_QUALITY.
+        quality: styleImageQuality(process.env.STYLE_IMAGE_QUALITY),
       });
 
       const responseData = response.data?.[0];

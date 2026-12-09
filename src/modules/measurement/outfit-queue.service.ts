@@ -26,6 +26,8 @@ export class OutfitQueueService {
       business?: string;
       customer?: string;
       unbilled?: boolean;
+      /** Tokens taken up front; a failed job refunds exactly this. */
+      charged_tokens?: number;
     },
   ) {
     const jobId = randomUUID();

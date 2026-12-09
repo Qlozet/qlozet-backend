@@ -449,6 +449,17 @@ export class UpdatePlatformSettingsDto {
   style_sketch_token_price?: number;
 
   @ApiPropertyOptional({
+    description:
+      'Tokens a customer pays to see the back of a design. Unset (null) charges the edit price; 0 makes it free.',
+    example: 15,
+    nullable: true,
+  })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  back_view_token_price?: number | null;
+
+  @ApiPropertyOptional({
     description: 'Require auth for the AI-ask feature',
     example: false,
   })

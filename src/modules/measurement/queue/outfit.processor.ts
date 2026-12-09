@@ -176,8 +176,16 @@ export class OutfitProcessor extends WorkerHost {
       if (refundKey && !(job.data as any).unbilled) {
         const business = (job.data as any).business;
         const customer = (job.data as any).customer;
+        // Jobs record what they were charged; older jobs fall back to the
+        // feature's current price.
+        const charged = (job.data as any).charged_tokens;
         await this.tokenService
-          .refund(refundKey, business, customer)
+          .refund(
+            refundKey,
+            business,
+            customer,
+            typeof charged === 'number' ? charged : undefined,
+          )
           .then((w) =>
             w
               ? this.logger.log(

@@ -108,3 +108,27 @@ describe('vendor style sketch charges the store token wallet', () => {
     expect(wallet.tokens).toBe(90);
   });
 });
+
+describe('back view price lookup', () => {
+  const tokens = (settings: any) => {
+    const t = Object.create(TokenService.prototype) as any;
+    t.platformService = { getSettings: async () => settings };
+    return t as TokenService;
+  };
+
+  it('is the edit price until the admin sets one', async () => {
+    expect(await tokens({ edit_garment_token_price: 45 }).priceFor('back_view')).toBe(45);
+    expect(
+      await tokens({ edit_garment_token_price: 45, back_view_token_price: null }).priceFor('back_view'),
+    ).toBe(45);
+  });
+
+  it('uses the admin price, including 0', async () => {
+    expect(
+      await tokens({ edit_garment_token_price: 45, back_view_token_price: 15 }).priceFor('back_view'),
+    ).toBe(15);
+    expect(
+      await tokens({ edit_garment_token_price: 45, back_view_token_price: 0 }).priceFor('back_view'),
+    ).toBe(0);
+  });
+});

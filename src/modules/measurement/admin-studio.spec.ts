@@ -15,10 +15,12 @@ import { MemoryMongo } from '../../test-utils/memory-mongo';
  */
 describe('admin template studio', () => {
   describe('edit-garment-image', () => {
-    const make = (type: UserType) => {
+    const make = (type: UserType, prices: Record<string, number> = {}) => {
+      const price = { edit: 45, back_view: 45, ...prices };
       const tokenService = {
         balance: jest.fn().mockResolvedValue(0),
         spend: jest.fn().mockResolvedValue(undefined),
+        priceFor: jest.fn(async (f: string) => price[f]),
       };
       const outfitService = {
         queueEditGarmentGeneration: jest
@@ -64,10 +66,44 @@ describe('admin template studio', () => {
       );
       tokenService.balance.mockResolvedValue(100);
       await controller.editGarmentImage(body, req);
-      expect(tokenService.spend).toHaveBeenCalledWith('edit', undefined, 'u1');
+      expect(tokenService.spend).toHaveBeenCalledWith('back_view', undefined, 'u1', 45);
       expect(
         outfitService.queueEditGarmentGeneration.mock.calls[0][0].unbilled,
       ).toBeUndefined();
+    });
+
+    it('charges a back view its own price and records what it took', async () => {
+      const { controller, tokenService, outfitService } = make(
+        UserType.CUSTOMER,
+        { back_view: 15 },
+      );
+      tokenService.balance.mockResolvedValue(20);
+      await controller.editGarmentImage(body, req);
+      expect(tokenService.spend).toHaveBeenCalledWith('back_view', undefined, 'u1', 15);
+      expect(outfitService.queueEditGarmentGeneration).toHaveBeenCalledWith(
+        expect.objectContaining({ charged_tokens: 15 }),
+      );
+    });
+
+    it('charges a front edit the edit price', async () => {
+      const { controller, tokenService } = make(UserType.CUSTOMER, {
+        back_view: 15,
+      });
+      tokenService.balance.mockResolvedValue(100);
+      await controller.editGarmentImage({ ...body, view: 'front' }, req);
+      expect(tokenService.spend).toHaveBeenCalledWith('edit', undefined, 'u1', 45);
+    });
+
+    it('takes nothing for a free back view and marks the job unbilled', async () => {
+      const { controller, tokenService, outfitService } = make(
+        UserType.CUSTOMER,
+        { back_view: 0 },
+      );
+      await controller.editGarmentImage(body, req);
+      expect(tokenService.spend).not.toHaveBeenCalled();
+      expect(outfitService.queueEditGarmentGeneration).toHaveBeenCalledWith(
+        expect.objectContaining({ unbilled: true, charged_tokens: 0 }),
+      );
     });
   });
 
@@ -104,7 +140,14 @@ describe('admin template studio', () => {
         'edit',
         undefined,
         'c1',
+        undefined,
       );
+    });
+
+    it('refunds exactly what the job was charged', async () => {
+      expect(
+        await run({ customer: 'c1', view: 'back', charged_tokens: 15 }),
+      ).toHaveBeenCalledWith('edit', undefined, 'c1', 15);
     });
 
     it('gives nothing back for an unbilled admin job', async () => {
