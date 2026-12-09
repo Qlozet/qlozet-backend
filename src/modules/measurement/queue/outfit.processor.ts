@@ -23,6 +23,13 @@ const REFUND_KEY_BY_TYPE: Record<string, 'edit' | 'outfit' | 'analyze'> = {
 export class OutfitProcessor extends WorkerHost {
   private readonly logger = new Logger(OutfitProcessor.name);
 
+  /**
+   * Jobs this server is working on now. The queue starts a job again when it
+   * loses track of it (a lost lock: the machine suspended, Redis dropped),
+   * even though the first run is still going here.
+   */
+  private readonly running = new Set<string>();
+
   constructor(
     private measurement: MeasurementService,
     private jobStatusService: JobStatusService,
@@ -35,6 +42,34 @@ export class OutfitProcessor extends WorkerHost {
 
   async process(job: Job<OutfitJobData, any, string>): Promise<any> {
     const jobId = String(job.id);
+
+    // A second start of the same job must not run it again: that double-calls
+    // the model, flips the app's answer from failed back to running, and its
+    // failure would refund the tokens a second time. If the first run is still
+    // going here it records the outcome; if a run already finished, keep that.
+    // (A job cut off by a restart has neither, so it runs again as it should.)
+    if (this.running.has(jobId)) {
+      this.logger.warn(`Job ${jobId} started again while still running; leaving it to the first run`);
+      return null;
+    }
+    // A lookup that fails must not stop the job: treat it as a first run.
+    const earlier: any = await Promise.resolve()
+      .then(() => this.jobStatusService.findByJobId(jobId))
+      .catch(() => null);
+    if (earlier?.status === JobState.COMPLETED || earlier?.status === JobState.FAILED) {
+      this.logger.warn(`Job ${jobId} started again after it ${earlier.status}; keeping that outcome`);
+      return earlier.result ?? null;
+    }
+
+    this.running.add(jobId);
+    try {
+      return await this.run(job, jobId);
+    } finally {
+      this.running.delete(jobId);
+    }
+  }
+
+  private async run(job: Job<OutfitJobData, any, string>, jobId: string): Promise<any> {
     this.logger.log(`Processing job ${jobId} (type: ${job.data.type})`);
 
     await this.jobStatusService.updateStatus(jobId, JobState.RUNNING);
