@@ -9,6 +9,7 @@ import { WalletsModule } from '../wallets/wallets.module';
 import { BullModule } from '@nestjs/bullmq';
 import { JobStatusService } from './job-status.service';
 import { ScanFileStore } from './scan-file.store';
+import { GenerationGate } from './generation-gate';
 import { OutfitQueueService } from './outfit-queue.service';
 import { OutfitProcessor } from './queue/outfit.processor';
 import { UmsModule } from '../ums/ums.module';
@@ -65,6 +66,7 @@ import { Order, OrderSchema } from '../orders/schemas/orders.schema';
     AnthropicAuthService,
     FabricVisionService,
     MeasurementPhotoService,
+    GenerationGate,
   ],
 })
 export class MeasurementModule {}

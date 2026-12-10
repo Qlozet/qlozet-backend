@@ -40,6 +40,7 @@ describe('admin template studio', () => {
         { findById: jest.fn().mockResolvedValue({ type }) } as any,
         {} as any,
         {} as any,
+        {} as any,
       );
       return { controller, tokenService, outfitService };
     };

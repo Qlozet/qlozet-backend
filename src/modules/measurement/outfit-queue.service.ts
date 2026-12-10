@@ -7,6 +7,7 @@ import { SilhouetteScanJob } from './dto/silhouette-scan.dto';
 import { AutoMaskSwaggerDto } from './dto/auto-mask-predict.dto';
 import { GenerateOutfitRequestDto } from './dto/generate-outfit.dto';
 import { JobStatusService } from './job-status.service';
+import { OUTFIT_JOB_TYPE } from './generation-gate';
 import { EditGarmentDto } from './dto/edit-image.dto';
 import { RunPredictBodyDto } from './dto/run-predict.dto';
 
@@ -84,9 +85,9 @@ export class OutfitQueueService {
   ) {
     const jobId = randomUUID();
     await this.queue.add(
-      'generateOutfit',
+      OUTFIT_JOB_TYPE,
       {
-        type: 'generateOutfit',
+        type: OUTFIT_JOB_TYPE,
         ...payload,
       },
       {
@@ -94,8 +95,8 @@ export class OutfitQueueService {
       },
     );
 
-    // Save job record
-    await this.jobService.create(jobId, payload);
+    // Save job record; the type lets GenerationGate find a running one.
+    await this.jobService.create(jobId, { type: OUTFIT_JOB_TYPE, ...payload });
     return {
       data: {
         jobId,

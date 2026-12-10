@@ -56,6 +56,7 @@ import {
 } from './dto/user-measurement.dto';
 import { EditGarmentDto } from './dto/edit-image.dto';
 import { JobStatusService } from './job-status.service';
+import { GenerationGate } from './generation-gate';
 import { UserType } from '../ums/schemas';
 import { ScanFileStore, isPng } from './scan-file.store';
 import { SilhouetteScanDto } from './dto/silhouette-scan.dto';
@@ -78,6 +79,7 @@ export class MeasurementController {
     private readonly userService: UserService,
     private readonly measurementPhoto: MeasurementPhotoService,
     private readonly scanFiles: ScanFileStore,
+    private readonly generationGate: GenerationGate,
   ) {}
 
   @Roles(UserType.CUSTOMER)
@@ -329,7 +331,27 @@ export class MeasurementController {
     const actor = customer ? await this.userService.findById(customer) : null;
     const isPlatformAdmin = actor?.type === UserType.PLATFORM;
 
-    if (!isPlatformAdmin) {
+    const payload: GenerateOutfitRequestDto = {
+      config,
+      user_prompt: userPrompt,
+      reference_image_urls,
+    };
+
+    // Carry business/customer so a failed job can refund the pre-charged tokens.
+    const queue = () =>
+      this.outfitService.queueOutfitGeneration({
+        ...payload,
+        business,
+        customer,
+        unbilled: isPlatformAdmin || undefined,
+      });
+
+    // Admins build several templates at once; they are never charged.
+    if (isPlatformAdmin) return queue();
+
+    // One design at a time per shopper: a double click, a second tab or a
+    // second device is refused before it is charged.
+    return this.generationGate.run({ business, customer }, async () => {
       const [settings, tokenBalance] = await Promise.all([
         this.platformService.getSettings(),
         this.tokenService.balance(business, customer),
@@ -342,20 +364,13 @@ export class MeasurementController {
 
       // Pre-deduct tokens before queuing
       await this.tokenService.spend('outfit', business, customer);
-    }
-
-    const payload: GenerateOutfitRequestDto = {
-      config,
-      user_prompt: userPrompt,
-      reference_image_urls,
-    };
-
-    // Carry business/customer so a failed job can refund the pre-charged tokens.
-    return this.outfitService.queueOutfitGeneration({
-      ...payload,
-      business,
-      customer,
-      unbilled: isPlatformAdmin || undefined,
+      try {
+        return await queue();
+      } catch (e) {
+        // Charged but never queued: give the tokens back.
+        await this.tokenService.refund('outfit', business, customer).catch(() => undefined);
+        throw e;
+      }
     });
   }
 
