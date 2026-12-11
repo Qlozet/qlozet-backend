@@ -187,6 +187,7 @@ import {
   missingMeasurementsMessage,
 } from '../../common/utils/garment-measurements';
 import { resolveFabricPurchase, roundToSellable, sellsPieces } from '../products/fabric-pieces';
+import { refundAmountText, refundDestination } from './refund-words';
 
 @Injectable()
 export class OrderService {
@@ -3231,22 +3232,35 @@ export class OrderService {
         refunded = true; // the whole payment was kept as the fee
       }
     } else if (transaction && transaction.channel === 'checkout') {
-      // Paystack payment → refund to the customer's WALLET (instant, in-app and
-      // re-spendable) rather than a card refund via the Paystack /refund API.
-      const wallet = await this.walletsService.getOrCreateWallet({
-        customer: order.customer.toString(),
-      });
-      const walletId = (wallet._id as any).toString();
-      if (refundAmount > 0) {
-        await this.walletsService.creditWallet(walletId, refundAmount);
+      // Naira card payment → refund to the customer's WALLET (instant, in-app
+      // and re-spendable) rather than a card refund via the Paystack /refund
+      // API. A dollar (Stripe) payment goes back to the card instead; only
+      // what the card could not take lands in the wallet.
+      const description = `${fee ? 'Refund' : 'Full refund'} for cancelled order ${order.reference}${refundNote}`;
+      const card =
+        refundAmount > 0
+          ? await this.walletsService.refundToStripeCard({
+              order,
+              amount: refundAmount,
+              reason: 'order_cancelled',
+              description,
+              metadata: fee ? { cancellation_fee: fee.total } : undefined,
+            })
+          : null;
+      const toWallet = card ? card.remaining : refundAmount;
+      if (toWallet > 0) {
+        const wallet = await this.walletsService.getOrCreateWallet({
+          customer: order.customer.toString(),
+        });
+        await this.walletsService.creditWallet((wallet._id as any).toString(), toWallet);
         await this.transactionService.create({
           initiator: order.customer,
           order: order._id as Types.ObjectId,
           wallet: wallet._id as any,
           type: TransactionType.REFUND,
-          amount: refundAmount,
+          amount: toWallet,
           status: TransactionStatus.SUCCESS,
-          description: `${fee ? 'Refund' : 'Full refund'} for cancelled order ${order.reference}${refundNote}`,
+          description,
           channel: 'refund',
           metadata: {
             order_reference: order.reference,
@@ -3254,11 +3268,13 @@ export class OrderService {
             refund_type: 'wallet_from_paystack',
             reason: 'order_cancelled',
             ...(fee ? { cancellation_fee: fee.total } : {}),
+            ...(card?.error ? { card_refund_failed: card.error } : {}),
           },
         });
       }
       this.logger.log(
-        `[Cancel] ₦${refundAmount} credited to the customer's wallet for paystack order ${order.reference}`,
+        `[Cancel] ₦${refundAmount} refunded for card order ${order.reference}` +
+          (card ? ` (${card.currency} ${(card.refunded_minor / 100).toFixed(2)} to the card, ₦${toWallet} to the wallet)` : ' to the wallet'),
       );
       refunded = true;
     } else if (transaction) {
@@ -3376,7 +3392,7 @@ export class OrderService {
 
     return {
       message: fee
-        ? `Order cancelled. ₦${fee.refund.toLocaleString()} refunded to your wallet; ₦${(fee.total + fee.kept_delivery).toLocaleString()} kept for work already started${
+        ? `Order cancelled. ${refundAmountText(order, fee.refund)} refunded to ${refundDestination(order)}; ₦${(fee.total + fee.kept_delivery).toLocaleString()} kept for work already started${
             fee.lines.some((l) => l.kind !== 'work') || fee.kept_delivery > 0
               ? ' and fabric already sent to the tailor'
               : ''
@@ -3985,7 +4001,7 @@ export class OrderService {
         title: 'Order closed',
         body: `The balance on order #${order.reference} wasn't paid in time, so the order is closed. The deposit covers the tailor's work.${
           deliveryRefunded > 0
-            ? ` The ₦${deliveryRefunded.toLocaleString()} you paid for delivery has been refunded to your wallet.`
+            ? ` The ${refundAmountText(order, deliveryRefunded)} you paid for delivery has been refunded to ${refundDestination(order)}.`
             : ''
         }`,
         metadata: { order_reference: order.reference },
@@ -4658,7 +4674,7 @@ export class OrderService {
           category: NotificationCategory.ORDER,
           type: NotificationType.ORDER_CANCELLED,
           title: 'Sold out while you were paying',
-          body: `Someone bought the last of an item on order #${order.reference} just before your payment went through, so it was removed from your order. ₦${refunded.toLocaleString()} has been refunded to your wallet.`,
+          body: `Someone bought the last of an item on order #${order.reference} just before your payment went through, so it was removed from your order. ${refundAmountText(order, refunded)} has been refunded to ${refundDestination(order)}.`,
           metadata: {
             order_id: order._id,
             order_reference: order.reference,
@@ -5176,6 +5192,7 @@ export class OrderService {
       status: TransactionStatus,
       extra: Record<string, any>,
       walletId?: string,
+      amount: number = refundAmount,
     ) => {
       try {
         await this.transactionService.create({
@@ -5183,7 +5200,7 @@ export class OrderService {
           order: order._id as Types.ObjectId,
           wallet: walletId ? new Types.ObjectId(walletId) : undefined,
           type: TransactionType.REFUND,
-          amount: refundAmount,
+          amount,
           status,
           description: `Partial refund for order ${order.reference}: ${reason}`,
           channel: 'refund',
@@ -5280,18 +5297,33 @@ export class OrderService {
         return { success: false, reason: 'customer_missing' };
       }
       try {
+        // A dollar (Stripe) payment goes back to the card; it writes its own
+        // REFUND row. Only what the card could not take lands in the wallet.
+        const card = await this.walletsService.refundToStripeCard({
+          order,
+          amount: refundAmount,
+          reason,
+          description: `Partial refund for order ${order.reference}: ${reason}`,
+        });
+        if (card && card.remaining <= 0) {
+          await markOrderPartiallyRefunded();
+          return { success: true };
+        }
+        const toWallet = card ? card.remaining : refundAmount;
         const wallet = await this.walletsService.getOrCreateWallet({
           customer: customerId,
         });
         const walletId = (wallet._id as any).toString();
-        await this.walletsService.creditWallet(walletId, refundAmount);
+        await this.walletsService.creditWallet(walletId, toWallet);
         await recordRefund(
           TransactionStatus.SUCCESS,
           {
             original_transaction: originalTransaction.reference,
             refund_type: 'wallet_from_paystack',
+            ...(card?.error ? { card_refund_failed: card.error } : {}),
           },
           walletId,
+          toWallet,
         );
         await markOrderPartiallyRefunded();
         this.logger.log(
@@ -5422,7 +5454,7 @@ export class OrderService {
                   category: NotificationCategory.ORDER,
                   type: NotificationType.ORDER_CANCELLED,
                   title: 'Payment Refunded',
-                  body: `Your payment for cancelled order #${order.reference} was still held. ₦${order.total.toLocaleString()} has been refunded to your wallet.`,
+                  body: `Your payment for cancelled order #${order.reference} was still held. ${refundAmountText(order, order.total)} has been refunded to ${refundDestination(order)}.`,
                   metadata: {
                     order_id: order._id,
                     order_reference: order.reference,
@@ -5759,8 +5791,8 @@ export class OrderService {
                 type: NotificationType.ORDER_CANCELLED,
                 title: orderCancelled ? 'Order Cancelled' : 'Item Cancelled',
                 body: orderCancelled
-                  ? `${businessName} did not confirm the fabric for your order #${order.reference} within ${confirmWindow}. The order was cancelled and ₦${refundAmount.toLocaleString()} refunded to your wallet.`
-                  : `${businessName} did not confirm the fabric for your order #${order.reference} within ${confirmWindow}. The affected garment was cancelled and ₦${refundAmount.toLocaleString()} refunded to your wallet; the rest of your order is unaffected.`,
+                  ? `${businessName} did not confirm the fabric for your order #${order.reference} within ${confirmWindow}. The order was cancelled and ${refundAmountText(order, refundAmount)} refunded to ${refundDestination(order)}.`
+                  : `${businessName} did not confirm the fabric for your order #${order.reference} within ${confirmWindow}. The affected garment was cancelled and ${refundAmountText(order, refundAmount)} refunded to ${refundDestination(order)}; the rest of your order is unaffected.`,
                 metadata: {
                   order_id: order._id,
                   order_reference: order.reference,
@@ -6455,8 +6487,8 @@ export class OrderService {
                   : `${businessName} did not ship your order #${order.reference} within ${abandonAfterDays} days of their deadline, so their items were cancelled.`
               } ${
                 refunded
-                  ? `₦${refundAmount.toLocaleString()} has been refunded to your wallet.`
-                  : `A refund of ₦${refundAmount.toLocaleString()} is being processed.`
+                  ? `${refundAmountText(order, refundAmount)} has been refunded to ${refundDestination(order)}.`
+                  : `A refund of ${refundAmountText(order, refundAmount)} is being processed.`
               }`,
               metadata: {
                 order_id: order._id,

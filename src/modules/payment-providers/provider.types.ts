@@ -72,8 +72,16 @@ export interface PaymentProvider {
   verifyCharge(reference: string): Promise<ChargeVerification>;
   /** Full refund of the original charge. */
   refund(reference: string): Promise<RefundResult>;
-  /** Partial refund in minor units of the charge currency. */
-  partialRefund(reference: string, amountMinor: number): Promise<RefundResult>;
+  /**
+   * Partial refund in minor units of the charge currency. `idempotencyKey`
+   * (where the processor supports it) makes a retry of the same refund a
+   * no-op instead of a second refund.
+   */
+  partialRefund(
+    reference: string,
+    amountMinor: number,
+    opts?: { idempotencyKey?: string },
+  ): Promise<RefundResult>;
 }
 
 /** Settlement side: make sure the vendor has an account, then pay out. */

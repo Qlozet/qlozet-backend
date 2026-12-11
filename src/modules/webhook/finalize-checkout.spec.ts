@@ -55,6 +55,8 @@ describe('WebhookService.finalizeCheckoutOrder', () => {
       walletsService: {
         getOrCreateWallet: jest.fn().mockResolvedValue({ _id: WALLET_ID }),
         creditWallet,
+        // Naira orders: not a dollar card payment, so the wallet refunds.
+        refundToStripeCard: jest.fn().mockResolvedValue(null),
       },
       notificationsService: { create: notify },
       paymentService: {},

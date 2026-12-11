@@ -22,6 +22,19 @@ import {
   PlatformSettingsDocument,
 } from '../platform/schema/platformSettings.schema';
 import { ObjectIdUtils } from '../../common/utils/objectId.utils';
+import { StripeProvider } from '../payment-providers/stripe.provider';
+
+/** What refundToStripeCard did; null from it means the order was not paid through Stripe. */
+export interface CardRefundOutcome {
+  /** Minor units sent back to the card (cents for USD). */
+  refunded_minor: number;
+  /** The charge's currency, e.g. USD. */
+  currency: string;
+  /** Naira still owed after the card refund: Stripe refused, or the charge ran out. */
+  remaining: number;
+  /** Stripe's error when it refused. */
+  error?: string;
+}
 
 @Injectable()
 export class WalletsService {
@@ -41,6 +54,7 @@ export class WalletsService {
     private readonly transactionService: TransactionService,
     private readonly paymentService: PaymentService,
     private readonly nairaGateway: NairaGatewayService,
+    private readonly stripeProvider: StripeProvider,
   ) {}
 
   async getOrCreateWallet(opts: { business?: string; customer?: string }) {
@@ -316,7 +330,7 @@ export class WalletsService {
     reason: string;
     description?: string;
     metadata?: Record<string, any>;
-  }): Promise<{ walletId: string } | null> {
+  }): Promise<{ walletId: string | null; card?: CardRefundOutcome | null } | null> {
     const { order, amount, reason } = opts;
     if (!(amount > 0)) return null;
     const customerId = order.customer?.toString?.() ?? String(order.customer ?? '');
@@ -326,15 +340,20 @@ export class WalletsService {
       );
       return null;
     }
+    // A dollar card payment goes back to the card (see refundToStripeCard);
+    // only what the card could not take lands in the wallet.
+    const card = await this.refundToStripeCard(opts);
+    const toWallet = card ? card.remaining : amount;
+    if (!(toWallet > 0)) return { walletId: null, card };
     const wallet = await this.getOrCreateWallet({ customer: customerId });
     const walletId = String((wallet as any)._id);
-    await this.creditWallet(walletId, amount);
+    await this.creditWallet(walletId, toWallet);
     await this.transactionService.create({
       initiator: new Types.ObjectId(customerId),
       order: order._id,
       wallet: (wallet as any)._id,
       type: TransactionType.REFUND,
-      amount,
+      amount: toWallet,
       status: TransactionStatus.SUCCESS,
       description:
         opts.description ?? `Refund for order ${order.reference ?? ''}: ${reason}`,
@@ -343,13 +362,120 @@ export class WalletsService {
         order_reference: order.reference,
         refund_type: 'wallet',
         reason,
+        ...(card?.error ? { card_refund_failed: card.error } : {}),
         ...(opts.metadata ?? {}),
       },
     });
     this.logger.log(
-      `[Refund] ₦${amount} credited to customer ${customerId}'s wallet for order ${order.reference ?? order._id} (${reason})`,
+      `[Refund] ₦${toWallet} credited to customer ${customerId}'s wallet for order ${order.reference ?? order._id} (${reason})`,
     );
-    return { walletId };
+    return { walletId, card };
+  }
+
+  /**
+   * Refund (part of) an order paid by card through Stripe back to that card,
+   * in the currency the customer paid, at the rate locked at checkout. A
+   * shopper abroad can't use naira anywhere but Qlozet and would lose on the
+   * exchange, so dollar payments never go to the naira wallet.
+   *
+   * `amount` is naira, as every refund path works it out. It is converted
+   * with the charge's own rate, so refunding a whole order gives back exactly
+   * what was charged, and the refunds on a charge never exceed it.
+   *
+   * Returns null when the order wasn't paid through Stripe (refund to the
+   * wallet as before). Otherwise `remaining` is the naira the card could not
+   * take (Stripe refused, or the charge ran out): the caller puts that in the
+   * wallet, so the customer is never left with nothing. Never throws.
+   */
+  async refundToStripeCard(opts: {
+    order: { _id: any; reference?: string; customer?: any };
+    amount: number;
+    reason: string;
+    description?: string;
+    metadata?: Record<string, any>;
+  }): Promise<CardRefundOutcome | null> {
+    const { order, reason } = opts;
+    if (!(opts.amount > 0)) return null;
+    let charges: any[];
+    try {
+      charges = await this.transactionService.stripeChargesForOrder(String(order._id));
+    } catch (err: any) {
+      this.logger.error(
+        `[Refund] Could not look up card charges for ${order.reference ?? order._id}: ${err?.message}`,
+      );
+      return null;
+    }
+    if (!charges?.length) return null;
+
+    const round2 = (n: number) => Math.round(n * 100) / 100;
+    let remaining = round2(opts.amount);
+    let refundedMinor = 0;
+    let currency = String(charges[0].metadata?.charge_currency ?? 'USD').toUpperCase();
+    let error: string | undefined;
+
+    for (const charge of charges) {
+      if (remaining <= 0) break;
+      const m = charge.metadata ?? {};
+      const rate = Number(m.fx_rate);
+      const chargeMinor = Number(m.charge_amount_minor);
+      currency = String(m.charge_currency ?? currency).toUpperCase();
+      if (!(rate > 0) || !(chargeMinor > 0)) {
+        error = `charge ${charge.reference} has no locked rate`;
+        break;
+      }
+      try {
+        const already = await this.transactionService.stripeRefundedMinor(charge.reference);
+        const left = chargeMinor - already;
+        if (left <= 0) continue;
+        const wanted = Math.round(remaining * rate * 100);
+        // One cent either way is rounding between naira and cents: the
+        // charge is then used up and the naira fully paid.
+        const minor = Math.min(wanted, left);
+        if (minor < 1) {
+          remaining = 0;
+          break;
+        }
+        const naira = wanted - minor <= 1 ? remaining : round2(minor / rate / 100);
+        const result = await this.stripeProvider.partialRefund(charge.reference, minor, {
+          // Same charge, same refunds so far, same amount: a retry after a
+          // crash returns Stripe's first refund instead of making a second.
+          idempotencyKey: `qlozet-refund:${charge.reference}:${already}:${minor}`,
+        });
+        await this.transactionService.create({
+          initiator: order.customer ? new Types.ObjectId(String(order.customer)) : undefined,
+          order: order._id,
+          type: TransactionType.REFUND,
+          amount: naira,
+          status: TransactionStatus.SUCCESS,
+          description:
+            opts.description ?? `Refund for order ${order.reference ?? ''}: ${reason}`,
+          channel: 'refund',
+          metadata: {
+            order_reference: order.reference,
+            refund_type: 'stripe_card',
+            reason,
+            original_transaction: charge.reference,
+            charge_currency: currency,
+            refund_amount_minor: minor,
+            fx_rate: rate,
+            stripe_refund_id: (result?.raw as any)?.id,
+            ...(opts.metadata ?? {}),
+          },
+        } as any);
+        refundedMinor += minor;
+        remaining = round2(remaining - naira);
+        this.logger.log(
+          `[Refund] ${currency} ${(minor / 100).toFixed(2)} (₦${naira}) refunded to the card for order ${order.reference ?? order._id} (${reason})`,
+        );
+      } catch (err: any) {
+        error = err?.message ?? String(err);
+        this.logger.error(
+          `[Refund] Card refund failed for order ${order.reference ?? order._id} (${reason}): ${error}. ₦${remaining} goes to the wallet instead.`,
+        );
+        break;
+      }
+    }
+    return { refunded_minor: refundedMinor, currency, remaining: Math.max(0, remaining), ...(error ? { error } : {}) };
   }
 
   /**

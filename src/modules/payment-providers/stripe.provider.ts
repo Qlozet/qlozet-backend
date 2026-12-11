@@ -135,12 +135,17 @@ export class StripeProvider implements PaymentProvider {
   async partialRefund(
     reference: string,
     amountMinor: number,
+    opts?: { idempotencyKey?: string },
   ): Promise<RefundResult> {
     const pi = await this.requirePaymentIntent(reference);
-    const raw = await this.stripe().refunds.create({
-      payment_intent: pi.id,
-      amount: Math.round(amountMinor),
-    });
+    const raw = await this.stripe().refunds.create(
+      {
+        payment_intent: pi.id,
+        amount: Math.round(amountMinor),
+        metadata: { reference },
+      },
+      opts?.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : undefined,
+    );
     return { reference, processor: this.processor, ok: true, raw };
   }
 

@@ -20,6 +20,7 @@ import { Model, Types } from 'mongoose';
 import { InjectModel } from '@nestjs/mongoose';
 import { ProductService } from '../products/products.service';
 import { OrderService } from '../orders/orders.service';
+import { refundAmountText, refundDestination } from '../orders/refund-words';
 import { PaymentService } from '../payment/payment.service';
 import { NairaGatewayService } from '../payment/naira-gateway.service';
 import { VendorRecipientsService } from '../notifications/vendor-recipients.service';
@@ -428,31 +429,43 @@ export class WebhookService {
       if (!customerId || amount <= 0) {
         throw new Error(customerId ? 'non-positive amount' : 'order has no customer');
       }
-      const wallet = await this.walletsService.getOrCreateWallet({ customer: customerId });
-      const walletId = String((wallet as any)._id);
-      await this.walletsService.creditWallet(walletId, amount);
-      await this.transactionService.create({
-        initiator: order.customer,
-        order: order._id,
-        wallet: (wallet as any)._id,
-        type: TransactionType.REFUND,
+      const description = `Refund for cancelled order ${order.reference}: payment settled after cancellation`;
+      // A dollar (Stripe) payment goes back to the card; only what the card
+      // could not take lands in the wallet.
+      const card = await this.walletsService.refundToStripeCard({
+        order,
         amount,
-        status: TransactionStatus.SUCCESS,
-        description: `Refund for cancelled order ${order.reference}: payment settled after cancellation`,
-        channel: 'refund',
-        metadata: {
-          order_reference: order.reference,
-          original_transaction: transaction.reference,
-          refund_type: 'wallet_from_paystack',
-          reason: 'paid_after_cancel',
-        },
+        reason: 'paid_after_cancel',
+        description,
       });
+      const toWallet = card ? card.remaining : amount;
+      if (toWallet > 0) {
+        const wallet = await this.walletsService.getOrCreateWallet({ customer: customerId });
+        await this.walletsService.creditWallet(String((wallet as any)._id), toWallet);
+        await this.transactionService.create({
+          initiator: order.customer,
+          order: order._id,
+          wallet: (wallet as any)._id,
+          type: TransactionType.REFUND,
+          amount: toWallet,
+          status: TransactionStatus.SUCCESS,
+          description,
+          channel: 'refund',
+          metadata: {
+            order_reference: order.reference,
+            original_transaction: transaction.reference,
+            refund_type: 'wallet_from_paystack',
+            reason: 'paid_after_cancel',
+            ...(card?.error ? { card_refund_failed: card.error } : {}),
+          },
+        });
+      }
       await this.orderModel.updateOne(
         { _id: order._id },
         { $set: { refund_status: 'refunded' } },
       );
       this.logger.warn(
-        `[Finalize] Order ${order.reference} was paid AFTER being cancelled - ₦${amount} credited back to the customer's wallet.`,
+        `[Finalize] Order ${order.reference} was paid AFTER being cancelled - ₦${amount} refunded to the customer.`,
       );
       await this.notificationsService.create({
         recipient: customerId,
@@ -460,7 +473,11 @@ export class WebhookService {
         category: NotificationCategory.ORDER,
         type: NotificationType.ORDER_CANCELLED,
         title: 'Payment Refunded',
-        body: `Your payment for order #${order.reference} arrived after you cancelled it. ₦${amount.toLocaleString()} has been refunded to your wallet.`,
+        body: `Your payment for order #${order.reference} arrived after you cancelled it. ${
+          card && card.remaining > 0
+            ? `₦${amount.toLocaleString()} has been refunded to you.`
+            : `${refundAmountText(order, amount)} has been refunded to ${refundDestination(order)}.`
+        }`,
         metadata: {
           order_id: order._id,
           order_reference: order.reference,

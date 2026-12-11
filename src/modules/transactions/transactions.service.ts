@@ -406,6 +406,40 @@ export class TransactionService {
     return rows.reduce((sum, r: any) => sum + (Number(r.amount) || 0), 0);
   }
 
+  /**
+   * The order's settled Stripe charges (a card payment in a currency other
+   * than naira), oldest first. Each carries the dollar amount and the rate
+   * locked at checkout in its metadata.
+   */
+  async stripeChargesForOrder(orderId: string): Promise<any[]> {
+    return this.transactionModel
+      .find({
+        ...ObjectIdUtils.refMatch('order', orderId),
+        type: TransactionType.DEBIT,
+        status: TransactionStatus.SUCCESS,
+        'metadata.payment_method': 'stripe',
+      })
+      .sort({ createdAt: 1 })
+      .lean();
+  }
+
+  /** Minor units already refunded to the card from one Stripe charge. */
+  async stripeRefundedMinor(chargeReference: string): Promise<number> {
+    const rows = await this.transactionModel
+      .find({
+        type: TransactionType.REFUND,
+        status: TransactionStatus.SUCCESS,
+        'metadata.refund_type': 'stripe_card',
+        'metadata.original_transaction': chargeReference,
+      })
+      .select('metadata.refund_amount_minor')
+      .lean();
+    return rows.reduce(
+      (sum, r: any) => sum + (Number(r.metadata?.refund_amount_minor) || 0),
+      0,
+    );
+  }
+
   /** Whether the customer has already been credited back anything on this order. */
   async hasSuccessfulRefund(orderId: string | Types.ObjectId): Promise<boolean> {
     const found = await this.transactionModel.exists({

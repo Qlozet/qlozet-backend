@@ -40,7 +40,7 @@ describe('WalletsService - owed balance and withdrawals', () => {
     Object.assign(service, {
       logger: stubLogger,
       walletModel,
-      transactionService: { create: createTxn, updateStatus: jest.fn() },
+      transactionService: { create: createTxn, updateStatus: jest.fn(), stripeChargesForOrder: jest.fn().mockResolvedValue([]) },
       platformSettingsModel: { findOne: () => ({ lean: async () => ({ minimum_payout: 2000 }) }) },
       businessModel: { findById: jest.fn().mockResolvedValue({ transfer_recipient_code: 'RCP', business_name: 'Ada Wears', created_by: { id: 'u1' } }) },
       nairaGateway: { payout: jest.fn().mockResolvedValue('PAY-1') },

@@ -17,6 +17,7 @@ import { TransactionsModule } from '../transactions/transactions.module';
 import { PaymentModule } from '../payment/payment.module';
 import { CurrencyModule } from '../currency/currency.module';
 import { PlatformModule } from '../platform/platform.module';
+import { PaymentProvidersModule } from '../payment-providers/payment-providers.module';
 
 @Module({
   imports: [
@@ -33,6 +34,7 @@ import { PlatformModule } from '../platform/platform.module';
     TransactionsModule,  // provides TransactionService
     PaymentModule,       // provides PaymentService
     CurrencyModule,      // provides CurrencyService
+    PaymentProvidersModule, // provides StripeProvider (dollar refunds go back to the card)
     forwardRef(() => PlatformModule),      // forwardRef: avoids circular dep WalletsModule ↔ PlatformModule ↔ OrdersModule
   ],
   controllers: [WalletsController, TokenController],
