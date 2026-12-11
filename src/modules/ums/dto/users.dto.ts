@@ -1,4 +1,5 @@
-import { IsOptional, IsArray, IsString, IsDate, IsEnum, Matches } from 'class-validator';
+import { IsOptional, IsArray, IsString, IsDate, IsEnum, IsIn, Matches } from 'class-validator';
+import { DISPLAY_CURRENCIES, DisplayCurrency } from '../schemas/user.schema';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
 export class UpdateUserDto {
@@ -16,6 +17,17 @@ export class UpdateUserDto {
   @IsOptional()
   @IsEnum(['male', 'female'])
   gender?: 'male' | 'female';
+
+  @ApiPropertyOptional({
+    example: 'USD',
+    enum: DISPLAY_CURRENCIES,
+    nullable: true,
+    description:
+      'The currency the shopper chose to see prices in (display only: charges stay in naira). null clears the choice, so the app or site guesses again.',
+  })
+  @IsOptional()
+  @IsIn(DISPLAY_CURRENCIES)
+  display_currency?: DisplayCurrency | null;
 
   @ApiPropertyOptional({
     example:

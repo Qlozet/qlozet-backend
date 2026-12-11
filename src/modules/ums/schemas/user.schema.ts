@@ -16,6 +16,10 @@ export enum AuthProvider {
   GOOGLE = 'google',
 }
 
+/** Currencies a shopper can see prices in (the shop's CurrencyContext). */
+export const DISPLAY_CURRENCIES = ['NGN', 'USD'] as const;
+export type DisplayCurrency = (typeof DISPLAY_CURRENCIES)[number];
+
 export enum UserType {
   PLATFORM = 'platform',
   ADMIN = 'platform', // alias for PLATFORM
@@ -72,6 +76,15 @@ export class User extends Document {
 
   @Prop({ required: false })
   gender: string;
+
+  /**
+   * The currency this shopper chose to see prices in, on the web or in the
+   * app (display only: every charge is still in naira). Null until they
+   * choose; the app then guesses from the phone's region, the web from the
+   * visitor's country. Saved here so one choice follows them everywhere.
+   */
+  @Prop({ type: String, enum: [...DISPLAY_CURRENCIES, null], default: null })
+  display_currency?: DisplayCurrency | null;
 
   @Prop({ default: false })
   email_verified: boolean;
