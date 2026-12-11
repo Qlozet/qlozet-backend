@@ -1,4 +1,5 @@
-import { Injectable, Logger, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger, BadRequestException, Optional } from '@nestjs/common';
+import { ListingPriceService } from '../../products/listing-price.service';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
@@ -71,6 +72,8 @@ export class AskService {
     @InjectModel(User.name) private userModel: Model<UserDocument>,
     private businessService: BusinessService,
     private userEmbeddingsService: UserEmbeddingsService,
+    // Optional so a test can build the service without it.
+    @Optional() private listingPrices?: ListingPriceService,
   ) {
     const apiKey = this.configService.get<string>('OPENAI_API_KEY');
     this.openai = new OpenAI({ apiKey: apiKey || 'dummy' });
@@ -340,7 +343,11 @@ export class AskService {
     }));
 
     // ─── Step 8: Hydrate with full product data (before reply) ────
-    const hydratedProducts = await this.hydrateProducts(productSummaries);
+    // With listing_price: the price the product page opens at, which is what
+    // the stylist should quote (base_price alone misses styles and extras).
+    const hydratedProducts = this.listingPrices
+      ? await this.listingPrices.attach(await this.hydrateProducts(productSummaries))
+      : await this.hydrateProducts(productSummaries);
 
     // Build summaries from hydrated (active-only) products for GPT context
     // The model used to receive only name/price/vendor/type, so it described
@@ -349,7 +356,7 @@ export class AskService {
     // product's description; fall back to the catalog's synced copy.
     const activeProductSummaries: PromptProduct[] = hydratedProducts.map((item: any) => ({
       name: item.product?.name || item.name,
-      price: item.product?.base_price || item.price,
+      price: item.product?.listing_price || item.product?.base_price || item.price,
       // The business NAME. The catalog's `vendor` is the business id, and
       // that id was what the model used to read as the vendor.
       vendor: item.product?.business?.business_name || undefined,

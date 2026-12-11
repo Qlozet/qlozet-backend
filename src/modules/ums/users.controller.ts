@@ -14,7 +14,7 @@ import {
   Query,
   Delete,
   Patch,
-  Put,
+  Put, UseInterceptors
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -59,6 +59,7 @@ import { PlatformService } from '../platform/platform.service';
 import { BusinessService } from '../business/business.service';
 import { PaginationQueryType } from 'src/common/types/pagination.type';
 import { UserType } from './schemas';
+import { ListingPriceInterceptor } from '../products/listing-price.service';
 
 @ApiTags('Users')
 @Controller('users')
@@ -569,6 +570,7 @@ export class UserController {
   }
 
   @Roles(UserType.CUSTOMER)
+  @UseInterceptors(ListingPriceInterceptor)
   @Get('me/following-businesses')
   async getFollowing(@Req() req, @Query() dto: PaginationQueryType) {
     return this.businessService.getUserFollowingBusinesses(req.user.id, dto);
@@ -823,6 +825,7 @@ export class UserController {
   }
 
   @Roles(UserType.CUSTOMER)
+  @UseInterceptors(ListingPriceInterceptor)
   @Get('wishlist')
   @ApiOperation({ summary: 'Get current customer wishlist' })
   @ApiResponse({ status: 200, description: 'List of wishlist items populated with product details' })

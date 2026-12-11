@@ -48,6 +48,7 @@ import { EventEmitterModule } from '@nestjs/event-emitter';
 import { TaxonomyModule } from './modules/taxonomy/taxonomy.module';
 import { SizeGuideModule } from './modules/size-guide/size-guide.module';
 import { ActivityModule } from './modules/activity/activity.module';
+import { ListingPriceModule } from './modules/products/listing-price.service';
 import { OnApplicationShutdown } from '@nestjs/common';
 import { closeSharedRedis, sharedRedis } from './common/redis/shared-redis';
 
@@ -145,6 +146,8 @@ import { closeSharedRedis, sharedRedis } from './common/redis/shared-redis';
     SizeGuideModule,
     // Admin activity log: records every staff change (global interceptor).
     ActivityModule,
+    // listing_price on shop cards (products/listing-price.service.ts).
+    ListingPriceModule,
     DisputesModule,
     ReturnsModule,
     AssistantModule,

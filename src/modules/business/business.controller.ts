@@ -14,7 +14,7 @@ import {
   Req,
   UseGuards,
   UsePipes,
-  ValidationPipe,
+  ValidationPipe, UseInterceptors
 } from '@nestjs/common';
 import {
   BusinessService,
@@ -39,6 +39,7 @@ import { CreateBusinessAddressDto } from './dto/create-address.dto';
 import { UpdateBusinessProfileDto } from './dto/update-business-profile.dto';
 import { UserType } from '../auth/dto/base-login.dto';
 import { Public } from '../../common/decorators/public.decorator';
+import { ListingPriceInterceptor } from '../products/listing-price.service';
 
 @ApiTags('Business')
 @ApiBearerAuth('access-token')
@@ -53,6 +54,7 @@ export class BusinessController {
   // ─────────────────────────────────────────────────────────
 
   @Public()
+  @UseInterceptors(ListingPriceInterceptor)
   @Get('public')
   @ApiOperation({
     summary: 'List active vendors (Public)',
@@ -94,6 +96,7 @@ export class BusinessController {
   }
 
   @Public()
+  @UseInterceptors(ListingPriceInterceptor)
   @Get('public/:id')
   @ApiOperation({
     summary: 'Get vendor storefront profile (Public)',

@@ -11,7 +11,7 @@ import {
   UsePipes,
   ValidationPipe,
   BadRequestException,
-  UnauthorizedException,
+  UnauthorizedException, UseInterceptors
 } from '@nestjs/common';
 import { RouterService } from './router.service';
 import { AskService } from './ask.service';
@@ -30,9 +30,11 @@ import { Public } from 'src/common/decorators/public.decorator';
 import { JwtAuthGuard, RolesGuard } from 'src/common/guards';
 import { PlatformService } from '../../platform/platform.service';
 import { TokenService } from '../../wallets/token.service';
+import { ListingPriceInterceptor } from '../../products/listing-price.service';
 
 @ApiTags('Recommendations')
 @ApiBearerAuth('access-token')
+@UseInterceptors(ListingPriceInterceptor)
 @Controller('recommendations')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @UsePipes(new ValidationPipe({ transform: true }))

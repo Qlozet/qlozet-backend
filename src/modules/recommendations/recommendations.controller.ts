@@ -5,13 +5,15 @@ import {
   Req,
   UseGuards,
   UsePipes,
-  ValidationPipe,
+  ValidationPipe, UseInterceptors
 } from '@nestjs/common';
 import { RecommendationsService } from './recommendations.service';
 import { ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { JwtAuthGuard, RolesGuard } from 'src/common/guards';
 import { Public } from 'src/common/decorators/public.decorator';
+import { ListingPriceInterceptor } from '../products/listing-price.service';
 
+@UseInterceptors(ListingPriceInterceptor)
 @Controller('recommends')
 @ApiBearerAuth('access-token')
 @UseGuards(JwtAuthGuard, RolesGuard)

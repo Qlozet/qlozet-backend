@@ -10,7 +10,7 @@ import {
   UsePipes,
   ValidationPipe,
   Req,
-  Query,
+  Query, UseInterceptors
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -39,6 +39,7 @@ import {
 } from './dto/collection-response.dto';
 import { Public } from '../../common/decorators/public.decorator';
 
+import { ListingPriceInterceptor } from './listing-price.service';
 @ApiTags('Collections')
 @ApiBearerAuth('access-token')
 @Controller('collections')
@@ -71,6 +72,7 @@ export class CollectionController {
   }
 
   @Public()
+  @UseInterceptors(ListingPriceInterceptor)
   @Get('platform/:idOrSlug')
   @ApiOperation({
     summary: 'Get a platform collection with its products (Public)',
@@ -140,6 +142,7 @@ export class CollectionController {
   // ─────────────────────────────────────────────────────────
 
   @Public()
+  @UseInterceptors(ListingPriceInterceptor)
   @Get('vendor/:businessId/public')
   @ApiOperation({
     summary: 'Get vendor collections with products (Public)',
@@ -160,6 +163,7 @@ export class CollectionController {
   }
 
   @Public()
+  @UseInterceptors(ListingPriceInterceptor)
   @Get(':collectionId/products')
   @ApiOperation({ summary: 'Get products under a collection (Public)' })
   @ApiParam({ name: 'collectionId', description: 'Collection ID' })

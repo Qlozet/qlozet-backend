@@ -13,7 +13,7 @@ import {
   Param,
   Delete,
   Query,
-  Patch,
+  Patch, UseInterceptors
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -52,6 +52,7 @@ import { ModuleRef } from '@nestjs/core';
 import { TokenService } from '../wallets/token.service';
 import { StyleLibraryService } from '../style-library/style-library.service';
 import { Public } from '../../common/decorators/public.decorator';
+import { ListingPriceInterceptor } from './listing-price.service';
 
 @ApiTags('Products')
 @ApiBearerAuth('access-token')
@@ -78,6 +79,7 @@ export class ProductsController {
    * because there was no stock, but because nobody had uploaded recently.
    */
   @Public()
+  @UseInterceptors(ListingPriceInterceptor)
   @Get('discover/vendors')
   @ApiOperation({
     summary: 'Vendors stocking one product kind, ranked, with sample items',
@@ -301,6 +303,7 @@ export class ProductsController {
       req.business?.id,
     );
   }
+  @UseInterceptors(ListingPriceInterceptor)
   @Public()
   @Get()
   @ApiOkResponse({ type: ProductListResponseDto })
@@ -535,6 +538,7 @@ export class ProductsController {
   }
 
   @Roles(UserType.CUSTOMER)
+  @UseInterceptors(ListingPriceInterceptor)
   @Get('wishlist/customizable')
   @ApiOperation({
     summary: 'Get customizable clothing items from wishlist (for Use Fabric modal)',

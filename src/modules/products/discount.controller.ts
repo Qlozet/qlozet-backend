@@ -11,7 +11,7 @@ import {
   UsePipes,
   ValidationPipe,
   Req,
-  Query,
+  Query, UseInterceptors
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -33,6 +33,7 @@ import { UserType } from '../auth/dto/base-login.dto';
 import { VendorRole } from '../ums/schemas/role.schema';
 import { Product } from '../products/schemas/product.schema';
 import { Public } from '../../common/decorators/public.decorator';
+import { ListingPriceInterceptor } from './listing-price.service';
 
 @ApiTags('Discounts')
 @ApiBearerAuth('access-token')
@@ -47,6 +48,7 @@ export class DiscountController {
   // ─────────────────────────────────────────────────────────
 
   @Public()
+  @UseInterceptors(ListingPriceInterceptor)
   @Get('public/:businessId/products')
   @ApiOperation({
     summary: 'Get discounted products for a vendor (Public)',

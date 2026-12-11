@@ -8,7 +8,7 @@ import {
   Req,
   UseGuards,
   UsePipes,
-  ValidationPipe,
+  ValidationPipe, UseInterceptors
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { ArrayMaxSize, IsArray, IsOptional, IsString } from 'class-validator';
@@ -18,6 +18,7 @@ import { UserType } from '../../ums/schemas';
 import { OnboardingService } from './onboarding.service';
 import { normalizeGender } from './onboarding-picks';
 
+import { ListingPriceInterceptor } from '../../products/listing-price.service';
 export class SaveOnboardingPicksDto {
   @IsOptional()
   @IsArray()
@@ -64,6 +65,7 @@ export class OnboardingController {
   }
 
   @Roles(UserType.CUSTOMER)
+  @UseInterceptors(ListingPriceInterceptor)
   @Get('looks/similar')
   @ApiQuery({ name: 'kind', enum: ['product', 'style'] })
   @ApiQuery({ name: 'id' })
@@ -111,6 +113,7 @@ export class OnboardingController {
   }
 
   @Roles(UserType.CUSTOMER)
+  @UseInterceptors(ListingPriceInterceptor)
   @Post('picks')
   savePicks(@Req() req: any, @Body() dto: SaveOnboardingPicksDto) {
     return this.onboarding.savePicks(req.user.id, dto.product_ids ?? [], dto.style_ids ?? []);
