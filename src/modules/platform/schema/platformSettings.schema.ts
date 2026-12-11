@@ -107,6 +107,12 @@ export class PlatformSettings extends Document {
   @Prop({ type: Number, default: null })
   back_view_token_price: number | null;
 
+  // How style sketches are drawn: 'low' or 'medium'. Unset (null) = the
+  // server's STYLE_IMAGE_QUALITY. Measured Dec 2026 on gpt-image-2:
+  // low about $0.006 / 11s, medium about $0.053 / 30s.
+  @Prop({ type: String, enum: ['low', 'medium', null], default: null })
+  style_sketch_quality: 'low' | 'medium' | null;
+
   @Prop({ type: Boolean, default: false })
   ai_ask_requires_auth: boolean;
 

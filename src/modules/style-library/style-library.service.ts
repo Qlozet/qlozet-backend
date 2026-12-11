@@ -21,6 +21,7 @@ import {
 import seedData = require('./data/seed-styles.json');
 import { Product, ProductDocument } from '../products/schemas/product.schema';
 import { CloudinaryService } from '../cloudinary/cloudinary.service';
+import { PlatformSettings } from '../platform/schema/platformSettings.schema';
 
 const STYLE_IMAGE_QUALITIES = ['low', 'medium', 'high', 'auto'] as const;
 type StyleImageQuality = (typeof STYLE_IMAGE_QUALITIES)[number];
@@ -35,6 +36,20 @@ export function styleImageQuality(raw?: string): StyleImageQuality {
   return (STYLE_IMAGE_QUALITIES as readonly string[]).includes(v)
     ? (v as StyleImageQuality)
     : 'medium';
+}
+
+/** What an admin can pick in the console. 'high' costs more than a sketch sells for. */
+export const STYLE_SKETCH_QUALITIES = ['low', 'medium'] as const;
+export type StyleSketchQuality = (typeof STYLE_SKETCH_QUALITIES)[number];
+
+/**
+ * The quality a sketch is drawn at: the admin setting style_sketch_quality
+ * when it is set, else the server's STYLE_IMAGE_QUALITY.
+ */
+export function styleSketchQuality(setting: unknown, env?: string): StyleImageQuality {
+  return (STYLE_SKETCH_QUALITIES as readonly unknown[]).includes(setting)
+    ? (setting as StyleSketchQuality)
+    : styleImageQuality(env);
 }
 
 @Injectable()
@@ -63,9 +78,26 @@ export class StyleLibraryService implements OnModuleInit {
     private readonly productModel: Model<ProductDocument>,
     private readonly cloudinaryService: CloudinaryService,
     private readonly configService: ConfigService,
+    // Read directly (one field) rather than through PlatformService, whose
+    // module sits in an import loop with users and wallets.
+    @InjectModel(PlatformSettings.name)
+    private readonly settingsModel?: Model<PlatformSettings>,
   ) {
     const apiKey = this.configService.get<string>('OPENAI_API_KEY');
     this.openai = new OpenAI({ apiKey: apiKey || 'dummy' });
+  }
+
+  /** Never stops a sketch: a settings read that fails uses the server's quality. */
+  async sketchQuality(): Promise<StyleImageQuality> {
+    const settings = await this.settingsModel
+      ?.findOne({}, { style_sketch_quality: 1 })
+      .lean()
+      .exec()
+      .catch(() => null);
+    return styleSketchQuality(
+      (settings as { style_sketch_quality?: unknown } | null)?.style_sketch_quality,
+      process.env.STYLE_IMAGE_QUALITY,
+    );
   }
 
   async create(dto: CreatePlatformStyleDto): Promise<PlatformStyleDocument> {
@@ -527,9 +559,9 @@ export class StyleLibraryService implements OnModuleInit {
         prompt,
         n: 1,
         size: '1024x1024',
-        // Plain line sketches; 'low' is about a quarter of the cost of
-        // 'medium'. A Fly secret, not a deploy: STYLE_IMAGE_QUALITY.
-        quality: styleImageQuality(process.env.STYLE_IMAGE_QUALITY),
+        // Plain line sketches; 'low' is about a ninth of the cost of 'medium'
+        // (measured Dec 2026). Admin setting first, then the server's.
+        quality: await this.sketchQuality(),
       });
 
       const responseData = response.data?.[0];

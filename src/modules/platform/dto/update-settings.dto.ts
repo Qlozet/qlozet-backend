@@ -460,6 +460,16 @@ export class UpdatePlatformSettingsDto {
   back_view_token_price?: number | null;
 
   @ApiPropertyOptional({
+    description:
+      "How style sketches are drawn: 'low' (about $0.006, 11s) or 'medium' (about $0.053, 30s). Null uses the server's STYLE_IMAGE_QUALITY.",
+    enum: ['low', 'medium'],
+    nullable: true,
+  })
+  @IsOptional()
+  @IsIn(['low', 'medium'])
+  style_sketch_quality?: 'low' | 'medium' | null;
+
+  @ApiPropertyOptional({
     description: 'Require auth for the AI-ask feature',
     example: false,
   })
