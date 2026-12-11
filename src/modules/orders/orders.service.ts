@@ -2468,6 +2468,16 @@ export class OrderService {
     // Still scoped to this customer, so a reference never reads anyone else's.
     if (reference) {
       query.reference = String(reference);
+    } else {
+      // The list leaves out checkouts that were never paid for. An order is
+      // written before the card page opens, so every closed payment page or
+      // declined card left a "Pending / Unpaid" order the store never sees
+      // and the customer could only cancel. Same rule as vendorOrderScope:
+      // $ne keeps legacy orders that predate payment_status, and a late
+      // payment confirmation brings the order into the list. Bespoke
+      // deposits are retried from the quote, not from here. A lookup by
+      // reference still finds one, so a payment return page can read it.
+      query.payment_status = { $ne: 'unpaid' };
     }
 
     const [orders, total] = await Promise.all([
