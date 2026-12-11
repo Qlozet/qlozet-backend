@@ -2,6 +2,7 @@ import { NotFoundException } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { UserService } from './services/users.service';
 import { UserType } from './schemas';
+import { IS_ADMIN_COUNTED_ORDER } from '../orders/admin-order-scope';
 
 /**
  * getCustomerDetail() backs the admin console's customer detail header, which
@@ -200,8 +201,12 @@ describe('UserService.getCustomerDetail — query scoping', () => {
     expect(group.total_returns.$sum.$cond[0]).toEqual({
       $in: ['$refund_status', ['partial', 'refunded']],
     });
-    expect(group.total_orders).toEqual({ $sum: 1 });
-    expect(group.last_order_at).toEqual({ $max: '$createdAt' });
+    // Orders and the last-order date follow the console's one rule (paid, and
+    // not a fabric-reservation fee), while returns above still see every order.
+    expect(group.total_orders).toEqual({ $sum: { $cond: [IS_ADMIN_COUNTED_ORDER, 1, 0] } });
+    expect(group.last_order_at).toEqual({
+      $max: { $cond: [IS_ADMIN_COUNTED_ORDER, '$createdAt', null] },
+    });
   });
 });
 

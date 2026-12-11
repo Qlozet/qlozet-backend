@@ -30,6 +30,17 @@ describe('resolveDashboardRange', () => {
     expect(bucketIndex(utc, new Date('2026-10-07T23:30:00Z'))).toBe(-1);
   });
 
+  it('counts the same days whatever the time of day', () => {
+    // 00:30 and 23:30 in Lagos, both on 14 Oct.
+    for (const at of ['2026-10-13T23:30:00Z', '2026-10-14T22:30:00Z']) {
+      const now = new Date(at);
+      expect(resolveDashboardRange('7d', now, LAGOS).days).toBe(7);
+      expect(resolveDashboardRange('30d', now, LAGOS).days).toBe(30);
+      // Monday 17 Aug to Wednesday 14 Oct: 11 whole weeks and this week's 3 days.
+      expect(resolveDashboardRange('12w', now, LAGOS).days).toBe(11 * 7 + 3);
+    }
+  });
+
   it('30 days labels each day with its date', () => {
     const r = resolveDashboardRange('30d', NOW, LAGOS);
     expect(r.buckets).toHaveLength(30);

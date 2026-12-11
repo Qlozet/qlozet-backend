@@ -55,7 +55,11 @@ export class IntegrityService {
     const sampleVendors = vendors.slice(0, 100);
 
     for (const vendorId of sampleVendors) {
-      const business = await this.businessService.findBusinessById(vendorId);
+      // findBusinessById throws for a missing store (and a malformed id):
+      // that is an invalid vendor to count, not a reason to stop the check.
+      const business = await this.businessService
+        .findBusinessById(String(vendorId))
+        .catch(() => null);
       if (!business) {
         invalidCount++;
       } else if (

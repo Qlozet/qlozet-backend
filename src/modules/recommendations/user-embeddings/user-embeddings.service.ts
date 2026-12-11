@@ -179,7 +179,8 @@ export class UserEmbeddingsService {
         let totalWeight = 0;
 
         for (const event of events) {
-            const itemId = event.properties?.itemId;
+            // Same two spellings the ids were fetched by above.
+            const itemId = event.properties?.itemId || event.properties?.item_id;
             const item = itemMap.get(itemId);
 
             // Skip if item not found or has no style embedding

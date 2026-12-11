@@ -1,3 +1,4 @@
+import { NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { IntegrityService } from './integrity.service';
 import { getModelToken } from '@nestjs/mongoose';
@@ -16,7 +17,7 @@ describe('IntegrityService', () => {
     };
 
     const mockBusinessService = {
-        findOne: jest.fn(),
+        findBusinessById: jest.fn(),
     };
 
     beforeEach(async () => {
@@ -52,12 +53,15 @@ describe('IntegrityService', () => {
     });
 
     it('should count invalid vendors', async () => {
-        mockCatalogModel.exec.mockResolvedValue(['v1', 'v2']); // distinct vendors
-        mockBusinessService.findOne.mockResolvedValueOnce({ is_active: true, status: 'approved' }); // v1 ok
-        mockBusinessService.findOne.mockResolvedValueOnce(null); // v2 missing
+        mockCatalogModel.exec.mockResolvedValue(['v1', 'v2', 'v3']); // distinct vendors
+        mockBusinessService.findBusinessById.mockResolvedValueOnce({ is_active: true, status: 'approved' }); // v1 ok
+        // v2 missing: findBusinessById throws NotFound rather than returning null.
+        mockBusinessService.findBusinessById.mockRejectedValueOnce(new NotFoundException('Business not found'));
+        mockBusinessService.findBusinessById.mockResolvedValueOnce({ is_active: false, status: 'approved' }); // v3 off
 
         const result = await service.checkVendorIntegrity();
         expect(result.invalidVendors).toBe(1);
-        expect(result.checked).toBe(2);
+        expect(result.inactiveVendors).toBe(1);
+        expect(result.checked).toBe(3);
     });
 });

@@ -92,7 +92,11 @@ export function resolveDashboardRange(
     prevStart: real(prevStartW),
     prevEnd: real(startW),
     buckets: bucketsW.map((b) => ({ start: real(b.startW), end: real(b.endW), label: b.label })),
-    days: Math.round((now.getTime() - real(startW).getTime()) / DAY_MS) || 1,
+    // Calendar days in the window, today included. Not the hours elapsed:
+    // the window ends now, partway through today, so rounding elapsed time
+    // gave "Last 7 days" 6 days before midday and per-day averages swung
+    // with the time of day.
+    days: Math.round((todayW - startW) / DAY_MS) + 1,
     tzOffsetMinutes,
   });
 

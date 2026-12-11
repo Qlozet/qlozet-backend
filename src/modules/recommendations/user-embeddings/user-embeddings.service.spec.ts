@@ -21,7 +21,7 @@ describe('UserEmbeddingsService', () => {
     };
 
     const mockCatalogService = {
-        findById: jest.fn(),
+        findByIds: jest.fn(),
     };
 
     const mockUserService = {
@@ -52,25 +52,46 @@ describe('UserEmbeddingsService', () => {
     });
 
     describe('computeSessionStyleVector', () => {
+        // One-hot style vectors: itemA points along axis 0, itemB along axis 1.
+        const styleOf = (axis: number) => {
+            const v = new Array(1536).fill(0);
+            v[axis] = 1;
+            return v;
+        };
+        const catalog = (ids: string[]) =>
+            ids.map((id) => ({ itemId: id, embeddings: { e_style: styleOf(id === 'itemA' ? 0 : 1) } }));
+
         it('should filter events by sessionId', async () => {
             const events = [
                 { eventType: EventType.VIEW_ITEM, properties: { itemId: 'itemA', sessionId: 'session1' }, timestamp: new Date() },
                 { eventType: EventType.VIEW_ITEM, properties: { itemId: 'itemB', sessionId: 'session2' }, timestamp: new Date() },
             ];
             mockEventsService.getRecentEvents.mockResolvedValue(events);
-            mockCatalogService.findById.mockImplementation((id) => ({
-                itemId: id,
-                embeddings: { e_style: id === 'itemA' ? [1, 0] : [0, 1] }
-            }));
+            mockCatalogService.findByIds.mockImplementation(async (ids: string[]) => catalog(ids));
 
-            // We create a simpler vector for testing (2 dims in mock, but service fills 1536)
-            // The service logic fills 1536 zeroes, so we just check existence and non-zero index 0
+            const vector = await service.computeSessionStyleVector('user1', 'session1');
 
-            await service.computeSessionStyleVector('user1', 'session1');
+            // Only session1's item was looked up and counted.
+            expect(mockCatalogService.findByIds).toHaveBeenCalledWith(['itemA']);
+            expect(vector).toHaveLength(1536);
+            expect(vector![0]).toBeCloseTo(1);
+            expect(vector![1]).toBe(0);
+        });
 
-            // computeVectorFromEvents is private, so we test behavior
-            // Since itemA has [1,0], resulting vector should have weight on index 0
-            // ItemB filtered out -> index 1 should be 0
+        it('counts an event that names its item as item_id', async () => {
+            mockEventsService.getRecentEvents.mockResolvedValue([
+                { eventType: EventType.CLICK_ITEM, properties: { item_id: 'itemB', sessionId: 's' }, timestamp: new Date() },
+            ]);
+            mockCatalogService.findByIds.mockImplementation(async (ids: string[]) => catalog(ids));
+
+            const vector = await service.computeSessionStyleVector('user1', 's');
+
+            expect(vector![1]).toBeCloseTo(1);
+        });
+
+        it('has no vector for a session with no events', async () => {
+            mockEventsService.getRecentEvents.mockResolvedValue([]);
+            expect(await service.computeSessionStyleVector('user1', 'none')).toBeNull();
         });
     });
 
