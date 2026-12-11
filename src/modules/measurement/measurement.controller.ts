@@ -56,7 +56,7 @@ import {
 } from './dto/user-measurement.dto';
 import { EditGarmentDto } from './dto/edit-image.dto';
 import { JobStatusService } from './job-status.service';
-import { GenerationGate } from './generation-gate';
+import { EDIT_JOB_TYPE, GenerationGate, OUTFIT_JOB_TYPE } from './generation-gate';
 import { UserType } from '../ums/schemas';
 import { ScanFileStore, isPng } from './scan-file.store';
 import { SilhouetteScanDto } from './dto/silhouette-scan.dto';
@@ -351,7 +351,7 @@ export class MeasurementController {
 
     // One design at a time per shopper: a double click, a second tab or a
     // second device is refused before it is charged.
-    return this.generationGate.run({ business, customer }, async () => {
+    return this.generationGate.run(OUTFIT_JOB_TYPE, { business, customer }, async () => {
       const [settings, tokenBalance] = await Promise.all([
         this.platformService.getSettings(),
         this.tokenService.balance(business, customer),
@@ -515,13 +515,30 @@ export class MeasurementController {
     // A back view has its own price (back_view_token_price, falling back to
     // the edit price when unset).
     const feature = payload.view === 'back' ? 'back_view' : 'edit';
-    let charged = 0;
-    if (!isPlatformAdmin) {
+    const queue = (charged: number) =>
+      this.outfitService.queueEditGarmentGeneration({
+        ...payload,
+        business,
+        customer,
+        // Nothing was charged, so a failure refunds nothing.
+        unbilled: isPlatformAdmin || charged === 0 || undefined,
+        // What was taken, so a failed job gives back exactly that even if the
+        // admin changes the price while it runs.
+        charged_tokens: charged,
+      });
+
+    // Admins build template imagery in parallel; they are never charged.
+    if (isPlatformAdmin) return queue(0);
+
+    // One change at a time per shopper (refine, back view, product
+    // customization): a double tap, second tab or second device is refused
+    // before it is charged.
+    return this.generationGate.run(EDIT_JOB_TYPE, { business, customer }, async () => {
       const [price, tokenBalance] = await Promise.all([
         this.tokenService.priceFor(feature),
         this.tokenService.balance(business, customer),
       ]);
-      charged = Number(price) || 0;
+      const charged = Number(price) || 0;
       if (tokenBalance < charged) {
         throw new BadRequestException(
           'Insufficient tokens, please fund your wallet',
@@ -532,19 +549,18 @@ export class MeasurementController {
       if (charged > 0) {
         await this.tokenService.spend(feature, business, customer, charged);
       }
-    }
-
-    return this.outfitService.queueEditGarmentGeneration({
-      ...payload,
-      business,
-      customer,
-      // Nothing was charged, so a failure refunds nothing.
-      unbilled: isPlatformAdmin || charged === 0 || undefined,
-      // What was taken, so a failed job gives back exactly that even if the
-      // admin changes the price while it runs.
-      charged_tokens: charged,
+      try {
+        return await queue(charged);
+      } catch (e) {
+        // Charged but never queued: give back exactly what was taken.
+        if (charged > 0) {
+          await this.tokenService
+            .refund(feature, business, customer, charged)
+            .catch(() => undefined);
+        }
+        throw e;
+      }
     });
-    // return this.measurement.editGarmentWithImageEditor(payload);
   }
 
   @Post('users')

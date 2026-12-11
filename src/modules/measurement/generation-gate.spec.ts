@@ -8,7 +8,13 @@ import { TokenSchema, TokenTransactionSchema } from '../wallets/schema/token.sch
 import { JobStatusService } from './job-status.service';
 import { OutfitQueueService } from './outfit-queue.service';
 import { MeasurementController } from './measurement.controller';
-import { GenerationGate, GateRedis, STALE_AFTER_MS, STILL_RUNNING_MESSAGE } from './generation-gate';
+import {
+  EDIT_STILL_RUNNING_MESSAGE,
+  GenerationGate,
+  GateRedis,
+  STALE_AFTER_MS,
+  STILL_RUNNING_MESSAGE,
+} from './generation-gate';
 
 /**
  * Pressing Generate twice (double click, two tabs, two devices) makes and
@@ -40,6 +46,8 @@ describe('one design generation at a time', () => {
   let queueAdd: jest.Mock;
   const CUSTOMER = new Types.ObjectId().toString();
   const PRICE = 20;
+  const EDIT = 7;
+  const BACK = 5;
 
   beforeAll(async () => {
     await mongo.start();
@@ -55,7 +63,7 @@ describe('one design generation at a time', () => {
     await TokenTx.deleteMany({});
     await Token.create({ customer: CUSTOMER, tokens: 100 });
 
-    const settings = { outfit_generation_token_price: PRICE };
+    const settings = { outfit_generation_token_price: PRICE, edit_garment_token_price: EDIT, back_view_token_price: BACK };
     const tokens = Object.create(TokenService.prototype) as any;
     Object.assign(tokens, {
       tokenModel: Token,
@@ -146,6 +154,57 @@ describe('one design generation at a time', () => {
   it('admins are not gated (they build several templates at once)', async () => {
     (controller as any).userService = { findById: async () => ({ type: 'platform' }) };
     await Promise.all([generate(), generate()]);
+    await Promise.all([edit(), edit(), edit({ view: 'back' })]);
+    expect(queueAdd).toHaveBeenCalledTimes(5);
+  });
+
+  // Refine, back view and the product page's customization all change a
+  // picture through edit-garment-image.
+  const edit = (extra: Record<string, unknown> = {}) =>
+    controller.editGarmentImage(
+      { base_image_url: 'https://x/a.png', style_notes: 'longer sleeves', ...extra } as any,
+      { user: { id: CUSTOMER } },
+    );
+
+  it('two quick refines (or applies): one change, one charge', async () => {
+    const results = await Promise.allSettled([edit(), edit()]);
+    const refused = results.filter((r) => r.status === 'rejected') as PromiseRejectedResult[];
+    expect(refused).toHaveLength(1);
+    expect(refused[0].reason).toBeInstanceOf(ConflictException);
+    expect(refused[0].reason.message).toBe(EDIT_STILL_RUNNING_MESSAGE);
+    expect(queueAdd).toHaveBeenCalledTimes(1);
+    expect(await balance()).toBe(100 - EDIT);
+  });
+
+  it('a back view while a refine is still being made is refused, uncharged', async () => {
+    await edit();
+    await expect(edit({ view: 'back' })).rejects.toThrow(EDIT_STILL_RUNNING_MESSAGE);
+    expect(await balance()).toBe(100 - EDIT);
+    await Job.updateMany({}, { status: JobState.COMPLETED });
+    await edit({ view: 'back' });
+    expect(await balance()).toBe(100 - EDIT - BACK);
+  });
+
+  it('a change and a new design are gated separately', async () => {
+    await generate();
+    await edit();
     expect(queueAdd).toHaveBeenCalledTimes(2);
+    await expect(generate()).rejects.toThrow(STILL_RUNNING_MESSAGE);
+    await expect(edit()).rejects.toThrow(EDIT_STILL_RUNNING_MESSAGE);
+  });
+
+  it('an edit charged but never queued gives back exactly what it took', async () => {
+    queueAdd.mockRejectedValueOnce(new Error('redis down'));
+    await expect(edit({ view: 'back' })).rejects.toThrow('redis down');
+    expect(await balance()).toBe(100);
+    await edit({ view: 'back' });
+    expect(await balance()).toBe(100 - BACK);
+  });
+
+  it('a body field named type cannot change which job runs', async () => {
+    await edit({ type: 'runPrediction' });
+    expect(queueAdd.mock.calls[0][1].type).toBe('editGarment');
+    const rec = await Job.findOne({}).lean();
+    expect(rec.payload.type).toBe('editGarment');
   });
 });

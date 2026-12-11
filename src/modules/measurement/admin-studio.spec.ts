@@ -40,7 +40,8 @@ describe('admin template studio', () => {
         { findById: jest.fn().mockResolvedValue({ type }) } as any,
         {} as any,
         {} as any,
-        {} as any,
+        // Nothing else running: the gate just runs the charge + queue.
+        { run: (_kind: string, _who: unknown, work: () => unknown) => work() } as any,
       );
       return { controller, tokenService, outfitService };
     };
