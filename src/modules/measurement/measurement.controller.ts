@@ -82,6 +82,13 @@ export class MeasurementController {
     private readonly generationGate: GenerationGate,
   ) {}
 
+  /** What the next quick estimate costs this shopper (0 = free). */
+  @Roles(UserType.CUSTOMER)
+  @Get('estimate-cost')
+  async estimateCost(@Req() req: any) {
+    return this.measurement.estimateCost(req.user?.id);
+  }
+
   @Roles(UserType.CUSTOMER)
   @ApiBody({
     description: 'Run predict with front and side images',

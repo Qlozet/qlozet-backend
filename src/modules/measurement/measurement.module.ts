@@ -26,6 +26,7 @@ import {
   MeasurementCorrectionSchema,
 } from './corrections/measurement-correction.schema';
 import { Order, OrderSchema } from '../orders/schemas/orders.schema';
+import { User, UserSchema } from '../ums/schemas/user.schema';
 
 @Module({
   imports: [
@@ -36,6 +37,8 @@ import { Order, OrderSchema } from '../orders/schemas/orders.schema';
       // The admin accuracy view reads the correction log and fit feedback.
       { name: MeasurementCorrection.name, schema: MeasurementCorrectionSchema },
       { name: Order.name, schema: OrderSchema },
+      // The first quick estimate is free: one flag on the user.
+      { name: User.name, schema: UserSchema },
     ]),
     WalletsModule,
     UmsModule,

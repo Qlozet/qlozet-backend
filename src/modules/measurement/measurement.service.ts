@@ -21,6 +21,10 @@ import { orderGenerationImages } from './util/generation-images';
 import { StyleLibraryService } from '../style-library/style-library.service';
 import { VideoPipelineSwaggerDto } from './dto/video-pipeline.dto';
 import { applyBodyShape, hasBodyShape } from './body-shape';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+import { User } from '../ums/schemas/user.schema';
+import { claimFreeEstimate, hasFreeEstimate, releaseFreeEstimate } from './free-estimate';
 import {
   AutoMaskPredictBodyDto,
   AutoMaskSwaggerDto,
@@ -46,7 +50,20 @@ export class MeasurementService {
     private readonly platformService: PlatformService,
     private readonly styleLibrary: StyleLibraryService,
     private readonly scanFiles: ScanFileStore,
+    @InjectModel(User.name) private readonly userModel: Model<User>,
   ) {}
+
+  /**
+   * What this shopper's next quick estimate costs in tokens: 0 when the
+   * price setting is 0 or their first (free) estimate is unused.
+   */
+  async estimateCost(customer?: string): Promise<{ cost: number; free_first: boolean }> {
+    const settings = await this.platformService.getSettings();
+    const price = Number(settings.run_prediction_token_price ?? 0);
+    if (price <= 0) return { cost: 0, free_first: false };
+    const free = await hasFreeEstimate(this.userModel as any, customer);
+    return { cost: free ? 0 : price, free_first: free };
+  }
 
   async generateOutfitImageFromConfig(params: GenerateOutfitRequestDto) {
     try {
@@ -184,13 +201,19 @@ export class MeasurementService {
 
   async runPrediction(body: RunPredictBodyDto) {
     const { business, customer } = body;
+    // A shopper's first estimate is free (free-estimate.ts), given back if
+    // the estimate fails.
+    let usedFreeEstimate = false;
     try {
       const settings = await this.platformService.getSettings();
       // This is the no-photo estimate: a tabular model that costs nothing to
       // run. Its price is a platform setting; at 0 nobody is asked for tokens
       // for the one path that is meant to be the easy way in.
       const price = Number(settings.run_prediction_token_price ?? 0);
-      if (price > 0) {
+      if (price > 0 && !business) {
+        usedFreeEstimate = await claimFreeEstimate(this.userModel as any, customer);
+      }
+      if (price > 0 && !usedFreeEstimate) {
         const tokenBalance = await this.tokenService.balance(business, customer);
         if (tokenBalance < price) {
           throw new BadRequestException(
@@ -241,6 +264,9 @@ export class MeasurementService {
       };
       return hasBodyShape(shape) ? applyBodyShape(payload, shape) : payload;
     } catch (error) {
+      if (usedFreeEstimate) {
+        await releaseFreeEstimate(this.userModel as any, customer).catch(() => undefined);
+      }
       // Re-throw known NestJS exceptions with correct HTTP status
       if (error instanceof BadRequestException) throw error;
 

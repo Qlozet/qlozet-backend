@@ -68,6 +68,13 @@ export class User extends Document {
   @Prop({ index: true, sparse: true })
   signup_ref?: string;
 
+  /**
+   * The first quick measurement estimate is free (measurement/free-estimate.ts):
+   * it's offered at sign-up, when a new shopper has no tokens. Set once used.
+   */
+  @Prop({ default: false })
+  free_estimate_used?: boolean;
+
   @Prop({ required: true, enum: UserType, default: UserType.CUSTOMER })
   type: UserType;
 
