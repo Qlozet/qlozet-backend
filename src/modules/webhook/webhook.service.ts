@@ -21,6 +21,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { ProductService } from '../products/products.service';
 import { OrderService } from '../orders/orders.service';
 import { refundAmountText, refundDestination } from '../orders/refund-words';
+import { FUNDING_FLAG_SINCE } from './topup-funding-flag';
 import { PaymentService } from '../payment/payment.service';
 import { NairaGatewayService } from '../payment/naira-gateway.service';
 import { VendorRecipientsService } from '../notifications/vendor-recipients.service';
@@ -756,6 +757,21 @@ export class WebhookService {
     // Wallet top-ups are card charges too (Paystack or Flutterwave): confirm
     // with the provider when the webhook hasn't landed yet, then credit
     // through the same once-only path the webhook uses.
+    // Already marked paid but the money never reached the wallet (marking
+    // paid and crediting are two steps; a crash or a failed credit between
+    // them used to leave it stuck for good). Credit it now: handleChargeSuccess
+    // credits once only, through the funding_credited flag.
+    if (
+      transaction.channel === 'wallet_topup' &&
+      transaction.status === TransactionStatus.SUCCESS &&
+      (transaction.metadata as any)?.funding_credited !== true &&
+      (transaction as any).createdAt >= FUNDING_FLAG_SINCE
+    ) {
+      await this.handleChargeSuccess(transaction);
+      await transaction.save();
+      return { success: true, status: 'success' };
+    }
+
     if (
       transaction.channel === 'wallet_topup' &&
       transaction.status !== TransactionStatus.SUCCESS

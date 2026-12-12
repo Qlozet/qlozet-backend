@@ -8,6 +8,7 @@ import {
   TransactionType,
 } from '../transactions/schema/transaction.schema';
 import { WebhookService } from './webhook.service';
+import { FUNDING_FLAG_SINCE } from './topup-funding-flag';
 
 const MINUTE_MS = 60 * 1000;
 
@@ -16,22 +17,45 @@ export const TOPUP_RECONCILE_MIN_AGE_MS = 3 * MINUTE_MS;
 /** Past this a pending top-up was abandoned; providers expire them anyway. */
 export const TOPUP_RECONCILE_MAX_AGE_MS = 48 * 60 * MINUTE_MS;
 export const TOPUP_RECONCILE_BATCH = 50;
+/** How far back to look for a paid top-up that never reached the wallet. */
+export const UNCREDITED_LOOKBACK_MS = 30 * 24 * 60 * MINUTE_MS;
 
-/** The pending card top-ups worth asking the provider about. */
+/**
+ * The card top-ups worth a look: pending ones (ask the provider whether they
+ * were paid), and ones already marked paid whose money never reached the
+ * wallet. Marking paid and crediting are two steps: a crash between them,
+ * or a credit that failed and released its flag, left the top-up "success"
+ * with nothing credited, and nothing ever looked at it again.
+ */
 export function topUpReconcileFilter(now: Date) {
   return {
     channel: 'wallet_topup',
     type: TransactionType.FUND,
-    status: TransactionStatus.PENDING,
-    createdAt: {
-      $gte: new Date(now.getTime() - TOPUP_RECONCILE_MAX_AGE_MS),
-      $lte: new Date(now.getTime() - TOPUP_RECONCILE_MIN_AGE_MS),
-    },
+    $or: [
+      {
+        status: TransactionStatus.PENDING,
+        createdAt: {
+          $gte: new Date(now.getTime() - TOPUP_RECONCILE_MAX_AGE_MS),
+          $lte: new Date(now.getTime() - TOPUP_RECONCILE_MIN_AGE_MS),
+        },
+      },
+      {
+        status: TransactionStatus.SUCCESS,
+        'metadata.funding_credited': { $ne: true },
+        createdAt: {
+          $gte: new Date(
+            Math.max(FUNDING_FLAG_SINCE.getTime(), now.getTime() - UNCREDITED_LOOKBACK_MS),
+          ),
+          $lte: new Date(now.getTime() - TOPUP_RECONCILE_MIN_AGE_MS),
+        },
+      },
+    ],
   };
 }
 
 /**
- * Credits wallet top-ups that were paid but never confirmed.
+ * Credits wallet top-ups that were paid but never confirmed, and paid ones
+ * that were marked paid but never credited.
  *
  * A top-up is credited by the provider's webhook or when the shop confirms it
  * after the popup (POST /webhook/verify). If neither arrives (the customer
