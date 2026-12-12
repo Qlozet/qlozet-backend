@@ -33,7 +33,7 @@ describe('topUpReconcileFilter (real Mongo)', () => {
   afterAll(() => mongo.stop());
 
   const topUp = (reference: string, f: Record<string, unknown>) =>
-    Tx.collection.insertOne({ reference, channel: 'wallet_topup', type: 'fund', amount: 5000, ...f });
+    Tx.collection.insertOne({ reference, channel: 'wallet_topup', type: 'fund', wallet: new Types.ObjectId(), amount: 5000, ...f });
 
   it('picks pending top-ups to ask about, and paid ones never credited', async () => {
     await topUp('PENDING-FRESH', { status: 'pending', createdAt: ago(1 * MIN) }); // too new: the shop's own confirm first
@@ -45,10 +45,12 @@ describe('topUpReconcileFilter (real Mongo)', () => {
     // Before every credit path set the flag: credited without it, never touch.
     await topUp('PAID-LEGACY', { status: 'success', createdAt: new Date('2026-10-20T10:00:00Z') });
     await topUp('PAID-TOO-OLD', { status: 'success', createdAt: ago(40 * DAY) });
+    // Saved before create() kept the channel: still a top-up.
+    await topUp('OLD-CHANNEL', { channel: 'checkout', status: 'pending', createdAt: ago(20 * MIN) });
     await Tx.collection.insertOne({ reference: 'CHECKOUT', channel: 'checkout', type: 'debit', status: 'success', createdAt: ago(DAY) });
 
     const picked = await Tx.find(topUpReconcileFilter(NOW)).lean();
-    expect(picked.map((t: any) => t.reference).sort()).toEqual(['PAID-NO-FLAG', 'PAID-UNCREDITED', 'PENDING']);
+    expect(picked.map((t: any) => t.reference).sort()).toEqual(['OLD-CHANNEL', 'PAID-NO-FLAG', 'PAID-UNCREDITED', 'PENDING']);
   });
 });
 

@@ -29,8 +29,9 @@ export const UNCREDITED_LOOKBACK_MS = 30 * 24 * 60 * MINUTE_MS;
  */
 export function topUpReconcileFilter(now: Date) {
   return {
-    channel: 'wallet_topup',
+    // Matches isWalletTopUp: older top-ups were saved with channel 'checkout'.
     type: TransactionType.FUND,
+    wallet: { $ne: null },
     $or: [
       {
         status: TransactionStatus.PENDING,

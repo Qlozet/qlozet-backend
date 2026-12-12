@@ -19,6 +19,7 @@
     "backfill:accepts-bespoke": "ts-node scripts/backfill-accepts-bespoke.ts",
     "backfill:store-slugs": "ts-node scripts/backfill-store-slugs.ts",
     "backfill:product-codes": "ts-node scripts/backfill-product-codes.ts",
+    "backfill:transaction-channels": "ts-node scripts/backfill-transaction-channels.ts",
     "migrate:accessory-variant-size": "ts-node scripts/migrate-accessory-variant-size.ts",
     "report:duplicate-skus": "ts-node scripts/report-duplicate-skus.ts",
     "fix:sparse-indexes": "ts-node scripts/fix-sparse-indexes.ts",

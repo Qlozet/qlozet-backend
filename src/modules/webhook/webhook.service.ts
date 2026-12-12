@@ -21,7 +21,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { ProductService } from '../products/products.service';
 import { OrderService } from '../orders/orders.service';
 import { refundAmountText, refundDestination } from '../orders/refund-words';
-import { FUNDING_FLAG_SINCE } from './topup-funding-flag';
+import { FUNDING_FLAG_SINCE, isWalletTopUp } from './topup-funding-flag';
 import { PaymentService } from '../payment/payment.service';
 import { NairaGatewayService } from '../payment/naira-gateway.service';
 import { VendorRecipientsService } from '../notifications/vendor-recipients.service';
@@ -762,7 +762,7 @@ export class WebhookService {
     // them used to leave it stuck for good). Credit it now: handleChargeSuccess
     // credits once only, through the funding_credited flag.
     if (
-      transaction.channel === 'wallet_topup' &&
+      isWalletTopUp(transaction) &&
       transaction.status === TransactionStatus.SUCCESS &&
       (transaction.metadata as any)?.funding_credited !== true &&
       (transaction as any).createdAt >= FUNDING_FLAG_SINCE
@@ -773,7 +773,7 @@ export class WebhookService {
     }
 
     if (
-      transaction.channel === 'wallet_topup' &&
+      isWalletTopUp(transaction) &&
       transaction.status !== TransactionStatus.SUCCESS
     ) {
       await this.nairaGateway.verify(reference).catch((e: any) =>

@@ -63,6 +63,10 @@ export class TransactionService {
       wallet: ObjectIdUtils.toObjectId(dto.wallet as any),
       order: ObjectIdUtils.toObjectId(dto.order as any),
       type: dto.type,
+      // The channel says what the money was for, and payment confirmation,
+      // the top-up check, payout webhooks and refunds all route on it. It
+      // used to be dropped here, so every row was saved as 'checkout'.
+      channel: dto.channel ?? 'checkout',
       amount: dto.amount,
       reference,
       description: dto.description ?? '',
