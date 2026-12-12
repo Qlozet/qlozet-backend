@@ -466,6 +466,7 @@ export class PlatformController {
       Number(page),
       Number(size),
       status,
+      'admin',
     );
   }
 
@@ -744,6 +745,7 @@ export class PlatformController {
       Number(page),
       Number(size),
       status,
+      'admin',
     );
   }
 

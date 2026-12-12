@@ -6,6 +6,11 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, PipelineStage, Types } from 'mongoose';
 import {
+  displayStatus,
+  hideAbandonedCardPayments,
+  TransactionAudience,
+} from './transaction-visibility';
+import {
   Transaction,
   TransactionDocument,
   TransactionStatus,
@@ -129,11 +134,17 @@ export class TransactionService {
     return this.updateStatus(reference, TransactionStatus.FAILED);
   }
 
+  /**
+   * `audience`: 'owner' (the vendor) leaves out abandoned card payments;
+   * 'admin' (the console's vendor activity log) sees every row. Each row
+   * carries display_status (see transaction-visibility.ts).
+   */
   async findByBusiness(
     business: Types.ObjectId,
     page = 1,
     size = 10,
     status?: string,
+    audience: TransactionAudience = 'owner',
   ) {
     const { take, skip } = await Utils.getPagination(page, size);
 
@@ -145,7 +156,8 @@ export class TransactionService {
     // silently filtered out (e.g. released-earnings and payout rows vanishing).
     const businessIdStr = businessId.toString();
 
-    const matchStage: any = {};
+    const now = new Date();
+    const matchStage: any = audience === 'owner' ? hideAbandonedCardPayments(now) : {};
     if (status && status !== 'all') {
       matchStage.status = status.toLowerCase();
     }
@@ -233,6 +245,7 @@ export class TransactionService {
     ]);
 
     const total = count[0]?.total || 0;
+    for (const r of rows as any[]) r.display_status = displayStatus(r, audience, now);
 
     return Utils.getPagingData({ count: total, rows }, page, size);
   }
@@ -286,15 +299,25 @@ export class TransactionService {
     };
   }
 
+  /**
+   * `audience`: 'owner' (the customer) leaves out abandoned card payments;
+   * 'admin' (the console's customer page) sees every row. Each row carries
+   * display_status (see transaction-visibility.ts).
+   */
   async findByCustomer(
     customerId: string,
     page = 1,
     size = 10,
     status?: string,
+    audience: TransactionAudience = 'owner',
   ) {
     const { take, skip } = await Utils.getPagination(page, size);
 
-    const filter: any = { initiator: customerId };
+    const now = new Date();
+    const filter: any = {
+      initiator: customerId,
+      ...(audience === 'owner' ? hideAbandonedCardPayments(now) : {}),
+    };
     if (status) filter.status = status;
 
     const [transactions, total] = await Promise.all([
@@ -329,6 +352,7 @@ export class TransactionService {
 
       this.transactionModel.countDocuments(filter),
     ]);
+    for (const t of transactions as any[]) t.display_status = displayStatus(t, audience, now);
 
     return Utils.getPagingData(
       { count: total, rows: transactions },
