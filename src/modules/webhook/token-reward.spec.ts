@@ -4,6 +4,8 @@ import { OrderSchema } from '../orders/schemas/orders.schema';
 import { ReturnSchema } from '../returns/schemas/return.schema';
 import { DisputeSchema } from '../disputes/schemas/dispute.schema';
 import { TokenTransactionSchema } from '../wallets/schema/token.schema';
+import { BespokeDesignSchema } from '../bespoke/schemas/bespoke-design.schema';
+import { JobStatusSchema } from '../../common/schemas/job-status.schema';
 import { MemoryMongo, stubLogger } from '../../test-utils/memory-mongo';
 import { OrderTokenRewardCron } from './order-token-reward.cron';
 import {
@@ -27,6 +29,8 @@ describe('order token reward', () => {
   let returnModel: any;
   let disputeModel: any;
   let txModel: any;
+  let designModel: any;
+  let jobModel: any;
   let grant: jest.Mock;
   let settings: any;
   let cron: OrderTokenRewardCron;
@@ -37,6 +41,8 @@ describe('order token reward', () => {
     returnModel = mongo.model('Return', ReturnSchema);
     disputeModel = mongo.model('Dispute', DisputeSchema);
     txModel = mongo.model('TokenTransaction', TokenTransactionSchema);
+    designModel = mongo.model('BespokeDesign', BespokeDesignSchema);
+    jobModel = mongo.model('JobStatus', JobStatusSchema);
   }, 120_000);
 
   afterAll(async () => {
@@ -49,6 +55,8 @@ describe('order token reward', () => {
       returnModel.deleteMany({}),
       disputeModel.deleteMany({}),
       txModel.deleteMany({}),
+      designModel.deleteMany({}),
+      jobModel.deleteMany({}),
     ]);
     grant = jest.fn().mockResolvedValue(undefined);
     settings = { order_payment_token_reward: 45, return_window_days: 7 };
@@ -59,6 +67,8 @@ describe('order token reward', () => {
       disputeModel,
       txModel,
       { findOne: () => ({ lean: async () => settings }) } as any,
+      designModel,
+      jobModel,
     );
   });
 
@@ -300,6 +310,124 @@ describe('order token reward', () => {
         (await orderModel.findById(o._id).lean()).token_reward_granted_at,
       ).toBeNull();
       expect(await cron.run(NOW)).toBe(1);
+    });
+  });
+
+  describe('AI design reward', () => {
+    const PICTURE = 'https://res.cloudinary.com/x/outfits/mine.png';
+
+    beforeEach(() => {
+      settings = { design_order_token_reward: 45, return_window_days: 7 };
+    });
+
+    /** A delivered bespoke order for a design, and the job that drew it. */
+    const makeDesignOrder = async (job: any = {}, orderOver: any = {}) => {
+      const customer = new Types.ObjectId();
+      const { insertedId: design } = await designModel.collection.insertOne({
+        customer,
+        reference: `DSN-${customer}`, // unique in the real collection
+        name: 'Owambe gown',
+        design_images: [PICTURE],
+      });
+      if (job) {
+        await jobModel.collection.insertOne({
+          job_id: String(design),
+          status: 'completed',
+          result: { fileUrl: PICTURE },
+          ...job,
+          payload: {
+            type: 'generateOutfit',
+            customer: String(customer),
+            charged_tokens: 45,
+            ...(job.payload ?? {}),
+          },
+        });
+      }
+      const order = await makeOrder({
+        type: 'bespoke',
+        customer,
+        bespoke_design: design,
+        ...orderOver,
+      });
+      return { customer, design, order };
+    };
+
+    it('gives the tokens back once, for a design the customer paid to make', async () => {
+      const { customer, design, order } = await makeDesignOrder();
+      expect(await cron.run(NOW)).toBe(1);
+      expect(grant).toHaveBeenCalledWith(
+        { customer: String(customer) },
+        45,
+        'reward:design_ordered',
+        { order: order.reference, design: String(design) },
+      );
+      expect(await cron.run(new Date(NOW.getTime() + DAY))).toBe(0);
+      expect(grant).toHaveBeenCalledTimes(1);
+    });
+
+    it('is on by default, and off at 0', async () => {
+      await makeDesignOrder();
+      settings.design_order_token_reward = 0;
+      expect(await cron.run(NOW)).toBe(0);
+      // Switching it back on still pays this order.
+      delete settings.design_order_token_reward;
+      expect(await cron.run(NOW)).toBe(1);
+      expect(grant.mock.calls[0][1]).toBe(45);
+    });
+
+    it('counts a picture from before jobs recorded what they charged', async () => {
+      await makeDesignOrder({ payload: { charged_tokens: undefined } });
+      expect(await cron.run(NOW)).toBe(1);
+    });
+
+    it('gives nothing when the customer spent nothing on it', async () => {
+      await makeDesignOrder(null); // uploaded photo or free template
+      await makeDesignOrder({ payload: { unbilled: true } });
+      await makeDesignOrder({ payload: { charged_tokens: 0 } });
+      await makeDesignOrder({ status: 'failed' });
+      // Somebody else's picture.
+      await makeDesignOrder({
+        payload: { customer: String(new Types.ObjectId()) },
+      });
+      expect(await cron.run(NOW)).toBe(0);
+      expect(grant).not.toHaveBeenCalled();
+    });
+
+    it('pays once when one design is ordered from two tailors', async () => {
+      const { customer, design } = await makeDesignOrder();
+      await makeOrder({ type: 'bespoke', customer, bespoke_design: design });
+      expect(await cron.run(NOW)).toBe(1);
+      expect(grant).toHaveBeenCalledTimes(1);
+    });
+
+    it('waits for the return window and skips cancelled orders', async () => {
+      await makeDesignOrder({}, { status: 'cancelled' });
+      await makeDesignOrder(
+        {},
+        {
+          shipments: [
+            { business: new Types.ObjectId(), delivered_at: daysAgo(3) },
+          ],
+        },
+      );
+      expect(await cron.run(NOW)).toBe(0);
+    });
+
+    it('tries again next run when the grant fails', async () => {
+      await makeDesignOrder();
+      grant.mockRejectedValueOnce(new Error('token ledger down'));
+      expect(await cron.run(NOW)).toBe(0);
+      expect(await cron.run(NOW)).toBe(1);
+    });
+
+    it('is paid on top of the order reward when both are on', async () => {
+      settings.order_payment_token_reward = 10;
+      await makeDesignOrder();
+      expect(await cron.run(NOW)).toBe(2);
+      expect(grant.mock.calls.map((c) => [c[1], c[2]])).toEqual([
+        [10, 'reward:order_completed'],
+        [45, 'reward:design_ordered'],
+      ]);
     });
   });
 

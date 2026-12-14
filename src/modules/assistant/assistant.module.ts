@@ -36,6 +36,7 @@ import {
 } from './schema/conversation.schema';
 
 import { WalletsModule } from '../wallets/wallets.module';
+import { PlatformModule } from '../platform/platform.module';
 
 import { AssistantController } from './assistant.controller';
 import { AssistantService } from './assistant.service';
@@ -87,7 +88,8 @@ import { LLM_PROVIDER } from './llm/llm-provider.interface';
       { name: SystemCategory.name, schema: SystemCategorySchema },
     ]),
     HttpModule,
-    WalletsModule, // provides TokenService (ai_ask metering)
+    WalletsModule, // provides TokenService (ai_ask metering) + AiUsageService (monthly limit)
+    PlatformModule, // provides PlatformService (the limit is an admin setting)
     // The services the prepared actions execute through - the same ones the
     // dashboard calls, so their rules apply to the assistant too.
     OrdersModule,

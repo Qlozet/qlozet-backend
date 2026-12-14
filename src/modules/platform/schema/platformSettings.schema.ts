@@ -116,6 +116,15 @@ export class PlatformSettings extends Document {
   @Prop({ type: Boolean, default: false })
   ai_ask_requires_auth: boolean;
 
+  // Questions one shopper may ask the stylist in a day (Lagos time), and one
+  // store may ask its assistant in a month. Both cost us money per question
+  // and are free to use. 0 = no limit. See wallets/ai-usage.service.ts.
+  @Prop({ type: Number, default: 20 })
+  ai_ask_daily_limit: number;
+
+  @Prop({ type: Number, default: 100 })
+  assistant_monthly_limit: number;
+
   // ── Token rewards (0 = reward off) ──
   // Registration previously hardcoded 100 tokens; the default preserves that.
   @Prop({ type: Number, default: 100 })
@@ -127,9 +136,15 @@ export class PlatformSettings extends Document {
   @Prop({ type: Number, default: 250 })
   vendor_signup_token_reward: number;
 
-  // Granted to the customer each time an order settles as paid.
+  // Granted to the customer once an order is delivered and its return window
+  // has closed. Any kind of order.
   @Prop({ type: Number, default: 0 })
   order_payment_token_reward: number;
+
+  // Given back when the customer orders a design they paid AI tokens to make,
+  // at the same moment as the reward above. Once per design.
+  @Prop({ type: Number, default: 45 })
+  design_order_token_reward: number;
 
   // ── Delivery estimate (PDP display) ──
   // Courier transit buffer added on top of a product's turnaround_days to

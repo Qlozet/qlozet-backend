@@ -654,6 +654,11 @@ export class Order {
   @Prop({ type: Date, default: null })
   token_reward_granted_at?: Date | null;
 
+  // When a bespoke order was settled for the AI design reward: paid, or found
+  // not to qualify. Set once; see OrderTokenRewardCron.
+  @Prop({ type: Date, default: null })
+  design_reward_settled_at?: Date | null;
+
   // ── Multi-currency legs (plan Phase 1) ──
   // Presentment = what the customer saw/paid; settlement = what the vendor
   // earns (their business.default_currency); fx_rate is LOCKED at checkout

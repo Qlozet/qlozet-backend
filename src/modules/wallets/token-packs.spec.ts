@@ -6,11 +6,13 @@ import {
 } from './token-packs';
 
 describe('token packs', () => {
-  it('every default pack pays for at least three AI designs, and bigger packs give more per naira', () => {
+  it('every default pack pays for at least one AI design, and from Starter up bigger packs give more per naira', () => {
     const packs = publicTokenPacks(undefined, 45);
-    expect(packs.map((p) => p.designs)).toEqual([3, 9, 21, 57]);
-    const perNaira = packs.map((p) => p.total_tokens / p.price_ngn);
+    expect(packs.map((p) => p.designs)).toEqual([1, 3, 9, 21, 57]);
+    const perNaira = packs.slice(1).map((p) => p.total_tokens / p.price_ngn);
     for (let i = 1; i < perNaira.length; i++) expect(perNaira[i]).toBeGreaterThan(perNaira[i - 1]);
+    // Mini costs the same per token as Starter, never less.
+    expect(packs[0].total_tokens / packs[0].price_ngn).toBe(perNaira[0]);
   });
 
   it('cleans what the admin saved: drops broken rows, unique ids, ordered by price', () => {

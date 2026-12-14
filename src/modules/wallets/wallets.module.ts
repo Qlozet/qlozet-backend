@@ -11,6 +11,8 @@ import { BusinessEarning, BusinessEarningSchema } from '../business/schemas/busi
 import { JwtService } from '@nestjs/jwt';
 import { TokenService } from './token.service';
 import { TokenController } from './token.controller';
+import { AiUsage, AiUsageSchema } from './ai-usage.schema';
+import { AiUsageService } from './ai-usage.service';
 
 // Import modules instead of directly listing their services
 import { TransactionsModule } from '../transactions/transactions.module';
@@ -30,6 +32,7 @@ import { PaymentProvidersModule } from '../payment-providers/payment-providers.m
       // Withdrawal hold: money under an open return stays in the wallet.
       { name: Return.name, schema: ReturnSchema },
       { name: BusinessEarning.name, schema: BusinessEarningSchema },
+      { name: AiUsage.name, schema: AiUsageSchema },
     ]),
     TransactionsModule,  // provides TransactionService
     PaymentModule,       // provides PaymentService
@@ -42,10 +45,12 @@ import { PaymentProvidersModule } from '../payment-providers/payment-providers.m
     WalletsService,
     JwtService,
     TokenService,
+    AiUsageService,
   ],
   exports: [
     WalletsService,
     TokenService,
+    AiUsageService,
     MongooseModule,
   ],
 })

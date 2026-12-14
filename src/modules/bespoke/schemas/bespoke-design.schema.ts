@@ -46,6 +46,11 @@ export class BespokeDesign {
   })
   back_views: { front: string; back: string }[];
 
+  // When the AI tokens spent on this design were given back because it was
+  // ordered. Once per design, however many times it is ordered.
+  @Prop({ type: Date, default: null })
+  tokens_returned_at?: Date | null;
+
   // false: tailors see only the chosen version (and its back), not the other
   // versions the customer kept.
   @Prop({ type: Boolean, default: true })

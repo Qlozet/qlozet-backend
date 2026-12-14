@@ -507,6 +507,36 @@ export class UpdatePlatformSettingsDto {
   @Min(0)
   order_payment_token_reward?: number;
 
+  @ApiPropertyOptional({
+    description:
+      'Tokens given back when a customer orders a design they paid AI tokens to make, once it is delivered and its return window has closed. Once per design (0 = off)',
+    example: 45,
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  design_order_token_reward?: number;
+
+  @ApiPropertyOptional({
+    description:
+      'Questions one shopper may ask the AI stylist in a day (0 = no limit)',
+    example: 20,
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  ai_ask_daily_limit?: number;
+
+  @ApiPropertyOptional({
+    description:
+      'Questions one store may ask its assistant in a calendar month (0 = no limit)',
+    example: 100,
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  assistant_monthly_limit?: number;
+
   // ── Delivery estimate (PDP display) ──
   @ApiPropertyOptional({
     description: 'Courier transit buffer, optimistic end (days)',

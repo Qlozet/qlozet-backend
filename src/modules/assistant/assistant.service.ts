@@ -25,6 +25,8 @@ import {
 } from './tools/admin-analytics-tools.service';
 import { buildSystemPrompt, buildAdminSystemPrompt } from './assistant.prompt';
 import { TokenService } from '../wallets/token.service';
+import { AiUsageService, type AiUse } from '../wallets/ai-usage.service';
+import { PlatformService } from '../platform/platform.service';
 import type { Response } from 'express';
 import { VendorActionsService } from './actions/vendor-actions.service';
 import { AdminActionsService } from './actions/admin-actions.service';
@@ -48,6 +50,8 @@ export class AssistantService {
     private readonly config: ConfigService,
     private readonly actions: VendorActionsService,
     private readonly adminActions: AdminActionsService,
+    private readonly aiUsage: AiUsageService,
+    private readonly platformService: PlatformService,
   ) {}
 
   private get smartModel(): string {
@@ -83,6 +87,17 @@ export class AssistantService {
   }
 
   /**
+   * Counts one question against the store's month (admin setting
+   * assistant_monthly_limit). Throws once the month's questions are used up.
+   */
+  private async countQuestion(businessId: string): Promise<AiUse> {
+    return this.aiUsage.useAssistant(
+      businessId,
+      await this.platformService.getSettings(),
+    );
+  }
+
+  /**
    * Handle one vendor question end-to-end: meter, run the tool loop, persist.
    * Returns the assistant's answer + conversation id + tools used.
    */
@@ -97,6 +112,8 @@ export class AssistantService {
     if (!text) throw new BadRequestException('Message is required.');
     const bid = new Types.ObjectId(businessId);
 
+    const use = await this.countQuestion(businessId);
+
     // ── Metering: free daily allowance, then spend ai_ask tokens ─────────────
     let charged = false;
     if (this.meteringEnabled()) {
@@ -106,6 +123,7 @@ export class AssistantService {
           await this.tokenService.spend('ai_ask', businessId);
           charged = true;
         } catch (e: any) {
+          await use.giveBack();
           throw new BadRequestException(
             e?.message?.includes('Insufficient')
               ? "You've used your free questions for today and are out of tokens. Top up tokens to keep asking."
@@ -199,6 +217,8 @@ export class AssistantService {
         tools_used: result.toolsUsed,
       };
     } catch (err) {
+      // No answer, so the question doesn't count.
+      await use.giveBack();
       // Refund the token if the run failed after we charged.
       if (charged) {
         try {
@@ -239,7 +259,18 @@ export class AssistantService {
     }
     const bid = new Types.ObjectId(businessId);
 
-    // Metering happens BEFORE any SSE headers so we can still return a clean 400.
+    // Limits and metering happen BEFORE any SSE headers so we can still return
+    // a clean 400.
+    let use: AiUse;
+    try {
+      use = await this.countQuestion(businessId);
+    } catch (e: any) {
+      res.status(400).json({
+        success: false,
+        message: e?.message ?? 'Unable to start the assistant.',
+      });
+      return;
+    }
     let charged = false;
     if (this.meteringEnabled()) {
       const used = await this.usedToday(bid);
@@ -248,6 +279,7 @@ export class AssistantService {
           await this.tokenService.spend('ai_ask', businessId);
           charged = true;
         } catch (e: any) {
+          await use.giveBack();
           res.status(400).json({
             success: false,
             message: e?.message?.includes('Insufficient')
@@ -368,6 +400,7 @@ export class AssistantService {
       });
       res.end();
     } catch (err: any) {
+      await use.giveBack();
       if (charged) {
         try {
           await this.tokenService.refund('ai_ask', businessId);

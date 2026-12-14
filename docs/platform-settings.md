@@ -120,6 +120,17 @@ Grouped by concern. "Used by" is where the value is actually read at runtime.
 | `style_sketch_quality` | `'low'` / `'medium'` or null | `null` (= the `STYLE_IMAGE_QUALITY` server secret, else medium) | `style-library.service.ts` (`sketchQuality()`, every style sketch) |
 | `back_view_token_price` | number (tokens) or null | `null` (= `edit_garment_token_price`) | `measurement.controller.ts` (edit-garment-image, `view: 'back'`), `wallets/token.service.ts` |
 | `ai_ask_requires_auth` | boolean | `false` | `recommendations/router/router.controller.ts` | Gate the AI-ask feature behind auth |
+| `ai_ask_daily_limit` | number (questions) | `20` | `wallets/ai-usage.service.ts` (`POST /recommendations/ask`) | Per account per Lagos day; signed-out visitors share 5x this per address. `0` = no limit |
+| `assistant_monthly_limit` | number (questions) | `100` | `wallets/ai-usage.service.ts` (vendor `/assistant/chat` and `/assistant/chat/stream`) | Per store per calendar month; staff are never limited. `0` = no limit |
+
+### Token rewards (`0` = off)
+
+| Field | Type | Default | Used by | Notes |
+|---|---|---|---|---|
+| `customer_signup_token_reward` | number (tokens) | `100` | `auth/auth.service.ts` | Once, at registration. The account can't sign in until the email is verified |
+| `vendor_signup_token_reward` | number (tokens) | `250` | `business/*` | Once, when the store is first approved |
+| `order_payment_token_reward` | number (tokens) | `0` | `webhook/order-token-reward.cron.ts` | Any order, once delivered and the return window has closed |
+| `design_order_token_reward` | number (tokens) | `45` | `webhook/order-token-reward.cron.ts` | A bespoke order for a design the customer paid AI tokens to make, same timing, once per design |
 
 ### Token price (FX)
 

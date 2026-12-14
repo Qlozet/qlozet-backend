@@ -26,6 +26,7 @@ export const MAX_TOKEN_PACKS = 8;
 
 // About ₦13 a token; one AI design (45 tokens) is about ₦600.
 export const DEFAULT_TOKEN_PACKS: TokenPack[] = [
+  { id: 'mini', name: 'Mini', tokens: 75, bonus_tokens: 0, price_ngn: 1000, tag: null, active: true },
   { id: 'starter', name: 'Starter', tokens: 150, bonus_tokens: 0, price_ngn: 2000, tag: null, active: true },
   { id: 'popular', name: 'Popular', tokens: 400, bonus_tokens: 40, price_ngn: 5000, tag: 'Most popular', active: true },
   { id: 'pro', name: 'Pro', tokens: 800, bonus_tokens: 160, price_ngn: 10000, tag: null, active: true },

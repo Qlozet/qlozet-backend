@@ -345,16 +345,20 @@ export class MeasurementController {
     };
 
     // Carry business/customer so a failed job can refund the pre-charged tokens.
-    const queue = () =>
+    const queue = (charged: number) =>
       this.outfitService.queueOutfitGeneration({
         ...payload,
         business,
         customer,
-        unbilled: isPlatformAdmin || undefined,
+        // Nothing was charged, so a failure refunds nothing.
+        unbilled: isPlatformAdmin || charged === 0 || undefined,
+        // What was taken: refunded exactly if the job fails, and what makes
+        // the design count for design_order_token_reward if it is ordered.
+        charged_tokens: charged,
       });
 
     // Admins build several templates at once; they are never charged.
-    if (isPlatformAdmin) return queue();
+    if (isPlatformAdmin) return queue(0);
 
     // One design at a time per shopper: a double click, a second tab or a
     // second device is refused before it is charged.
@@ -363,19 +367,22 @@ export class MeasurementController {
         this.platformService.getSettings(),
         this.tokenService.balance(business, customer),
       ]);
-      if (tokenBalance < settings.outfit_generation_token_price) {
+      const charged = Number(settings.outfit_generation_token_price) || 0;
+      if (tokenBalance < charged) {
         throw new BadRequestException(
           'Insufficient tokens, please fund your wallet',
         );
       }
 
       // Pre-deduct tokens before queuing
-      await this.tokenService.spend('outfit', business, customer);
+      if (charged > 0) {
+        await this.tokenService.spend('outfit', business, customer, charged);
+      }
       try {
-        return await queue();
+        return await queue(charged);
       } catch (e) {
         // Charged but never queued: give the tokens back.
-        await this.tokenService.refund('outfit', business, customer).catch(() => undefined);
+        await this.tokenService.refund('outfit', business, customer, charged).catch(() => undefined);
         throw e;
       }
     });

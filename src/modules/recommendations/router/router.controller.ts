@@ -29,6 +29,7 @@ import { AskRequestDto } from './dto/ask-request.dto';
 import { Public } from 'src/common/decorators/public.decorator';
 import { JwtAuthGuard, RolesGuard } from 'src/common/guards';
 import { PlatformService } from '../../platform/platform.service';
+import { AiUsageService } from '../../wallets/ai-usage.service';
 import { TokenService } from '../../wallets/token.service';
 import { ListingPriceInterceptor } from '../../products/listing-price.service';
 
@@ -46,6 +47,7 @@ export class RouterController {
     private readonly platformService: PlatformService,
     private readonly tokenService: TokenService,
     private readonly conversations: AskConversationsService,
+    private readonly aiUsage: AiUsageService,
   ) {}
 
   @Post('recommend')
@@ -102,14 +104,24 @@ export class RouterController {
       history = await this.conversations.historyFor(userId, dto.conversation_id);
     }
 
+    // ─── Daily limit (admin setting ai_ask_daily_limit) ────────
+    const use = await this.aiUsage.useAsk({ user: userId, ip: req.ip }, settings);
+
     // ─── Execute the AI pipeline ───────────────────────────────
-    const result = await this.askService.ask(
-      dto.query,
-      dto.userId || userId,
-      dto.sessionId,
-      dto.limit || 10,
-      history,
-    );
+    let result: Awaited<ReturnType<AskService['ask']>>;
+    try {
+      result = await this.askService.ask(
+        dto.query,
+        dto.userId || userId,
+        dto.sessionId,
+        dto.limit || 10,
+        history,
+      );
+    } catch (e) {
+      // No answer, so the question doesn't count.
+      await use.giveBack();
+      throw e;
+    }
 
     let conversationId: string | null = dto.conversation_id ?? null;
     if (userId) {

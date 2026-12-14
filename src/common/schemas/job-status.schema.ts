@@ -29,3 +29,6 @@ export class JobStatus {
 }
 
 export const JobStatusSchema = SchemaFactory.createForClass(JobStatus);
+// One shopper's jobs: GenerationGate (is one running?) and the design order
+// reward (did they pay to make this picture?).
+JobStatusSchema.index({ 'payload.customer': 1 }, { sparse: true });
