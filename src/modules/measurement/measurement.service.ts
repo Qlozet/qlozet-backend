@@ -37,6 +37,10 @@ import { ScanFileStore } from './scan-file.store';
 import { spaceEndpoint, withTimeout } from './space-endpoint';
 import { SilhouetteScanJob } from './dto/silhouette-scan.dto';
 
+/** What a shopper reads when the studio could not draw the back of a design. */
+export const BACK_VIEW_NOT_DRAWN_MESSAGE =
+  "We couldn't draw the back of this design, so you haven't been charged for it. You can try again, or describe the back in your notes to the tailor.";
+
 @Injectable()
 export class MeasurementService {
   private readonly logger = new Logger(MeasurementService.name);
@@ -684,6 +688,11 @@ export class MeasurementService {
       const editedImagePath = result?.data?.[0] as string;
       const statusText = (result?.data?.[1] as string) || '';
       const base64Image = (result?.data?.[2] as string) || '';
+      // The editor checks each back view and returns none rather than a second
+      // front. Failing the job gives the tokens back (see OutfitProcessor).
+      if (!editedImagePath && statusText.includes('BACK_VIEW_NOT_DRAWN')) {
+        throw new ServiceUnavailableException(BACK_VIEW_NOT_DRAWN_MESSAGE);
+      }
       if (!editedImagePath) {
         throw new InternalServerErrorException(
           `Image editor returned no image. Status: ${statusText}`,
