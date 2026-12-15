@@ -2081,6 +2081,8 @@ export class BusinessService {
           cover_image_url: 1,
           // The transparent PNG/SVG logo, laid over the cover when present.
           business_logo_svg_url: 1,
+          // The store's colour: the phone app opens the store page in it.
+          theme_color: 1,
           slug: 1,
           description: 1,
           city: 1,
@@ -2326,6 +2328,8 @@ export class BusinessService {
           cover_image_url: 1,
           // The transparent PNG/SVG logo, laid over the cover when present.
           business_logo_svg_url: 1,
+          // The store's colour: the phone app opens the store page in it.
+          theme_color: 1,
           slug: 1,
           description: 1,
           city: 1,
