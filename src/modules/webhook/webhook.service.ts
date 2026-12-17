@@ -24,6 +24,7 @@ import { refundAmountText, refundDestination } from '../orders/refund-words';
 import { FUNDING_FLAG_SINCE, isWalletTopUp } from './topup-funding-flag';
 import { PaymentService } from '../payment/payment.service';
 import { NairaGatewayService } from '../payment/naira-gateway.service';
+import { SplitService } from '../payment/split.service';
 import { VendorRecipientsService } from '../notifications/vendor-recipients.service';
 import { VendorRole } from '../ums/schemas/role.schema';
 import { notifyQuoteAccepted } from '../bespoke/quote-accepted-notice';
@@ -135,10 +136,36 @@ export class WebhookService {
     let walletUpdated = false;
 
     switch (event) {
-      case 'charge.success':
+      case 'charge.success': {
+        // A signed webhook proves Paystack sent it, not that the customer
+        // paid what we asked: check the amount before giving anything.
+        if (!PaymentService.paidEnough(transaction, data)) {
+          this.logger.error(
+            `Paystack webhook ${transaction.reference}: paid ${data?.amount} ${data?.currency} (kobo), expected ${transaction.amount} — not settling.`,
+          );
+          transaction.metadata = {
+            ...transaction.metadata,
+            amount_mismatch: { paid_kobo: data?.amount, currency: data?.currency },
+          };
+          break;
+        }
+        // Split payments: whether Paystack really sent the stores their
+        // shares decides how their earnings are recorded, so it is saved
+        // before the order is finalised.
+        if ((transaction.metadata as any)?.split) {
+          const applied = SplitService.paystackApplied(data);
+          await this.transactionService.attachMetadata(transaction.reference, {
+            'split.applied': applied,
+          });
+          transaction.metadata = {
+            ...transaction.metadata,
+            split: { ...(transaction.metadata as any).split, applied },
+          };
+        }
         walletUpdated = await this.handleChargeSuccess(transaction);
         transaction.status = TransactionStatus.SUCCESS;
         break;
+      }
 
       case 'transfer.success':
         // A success that arrives after the transfer was reversed (webhooks can

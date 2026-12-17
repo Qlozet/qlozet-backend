@@ -13,6 +13,7 @@ function build(opts: {
   flwVerify?: jest.Mock;
   sendPayout?: jest.Mock;
   flwTransfer?: jest.Mock;
+  split?: any;
 } = {}) {
   const tx = {
     reference: 'QLZ-1',
@@ -65,6 +66,7 @@ function build(opts: {
     }),
   };
   const connection: any = { models: {} };
+  const split: any = opts.split ?? { planFor: jest.fn().mockResolvedValue(null) };
   const gateway = new NairaGatewayService(
     paystack,
     flutterwave,
@@ -73,8 +75,9 @@ function build(opts: {
     config,
     businessModel,
     connection,
+    split,
   );
-  return { gateway, paystack, flutterwave, transactions, tx };
+  return { gateway, paystack, flutterwave, transactions, tx, split };
 }
 
 describe('NairaGatewayService — starting a payment', () => {
@@ -263,5 +266,96 @@ describe('FlutterwaveService — webhook check', () => {
     const sig = crypto.createHmac('sha256', 'shh').update(body).digest('base64');
     expect(svc.isValidWebhook({ 'flutterwave-signature': sig }, body)).toBe(true);
     expect(svc.isValidWebhook({ 'flutterwave-signature': sig }, body + ' ')).toBe(false);
+  });
+});
+
+describe('NairaGatewayService — split payments', () => {
+  const plan = {
+    total_kobo: 1_000_000,
+    qlozet_kobo: 100_000,
+    shares: [{ business: 'himba', gross: 10_000, commission: 1_000, net: 9_000, amount_kobo: 900_000, held_back: 0 }],
+  };
+  const splitWith = (ready: { flutterwave?: boolean; paystack?: boolean }, notReady: string[] = []) => ({
+    planFor: jest.fn().mockResolvedValue(plan),
+    readiness: jest.fn().mockResolvedValue({
+      flutterwave: ready.flutterwave ? () => 'RS_HIMBA' : null,
+      paystack: ready.paystack ? () => 'ACCT_HIMBA' : null,
+      notReady,
+    }),
+    format: jest.fn((provider: string) =>
+      provider === 'flutterwave'
+        ? [{ id: 'RS_HIMBA', transaction_charge_type: 'flat_subaccount', transaction_charge: 9000 }]
+        : { type: 'flat', subaccounts: [{ subaccount: 'ACCT_HIMBA', share: 900000 }] },
+    ),
+  });
+
+  it('sends each store its share through Flutterwave and records what was asked', async () => {
+    const { gateway, flutterwave, transactions } = build({
+      settings: { naira_processor: 'flutterwave' },
+      split: splitWith({ flutterwave: true, paystack: true }),
+    });
+    const res: any = await gateway.initialize('QLZ-1', 'a@b.co');
+    expect(res.data.processor).toBe('flutterwave');
+    expect(flutterwave.initialize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        subaccounts: [{ id: 'RS_HIMBA', transaction_charge_type: 'flat_subaccount', transaction_charge: 9000 }],
+      }),
+    );
+    expect(transactions.attachMetadata).toHaveBeenCalledWith(
+      'QLZ-1',
+      expect.objectContaining({
+        split: expect.objectContaining({ provider: 'flutterwave', applied: null }),
+      }),
+    );
+  });
+
+  it('falls over to Paystack with the split, never without it', async () => {
+    const { gateway, paystack } = build({
+      settings: { naira_processor: 'flutterwave' },
+      flwInit: jest.fn().mockRejectedValue(new BadGatewayException('down')),
+      split: splitWith({ flutterwave: true, paystack: true }),
+    });
+    const res: any = await gateway.initialize('QLZ-1', 'a@b.co');
+    expect(res.data.processor).toBe('paystack');
+    expect(paystack.initializePaystackPayment).toHaveBeenCalledWith(
+      'QLZ-1',
+      'a@b.co',
+      undefined,
+      { type: 'flat', subaccounts: [{ subaccount: 'ACCT_HIMBA', share: 900000 }] },
+    );
+  });
+
+  it('skips a provider where a store has no subaccount', async () => {
+    const { gateway, paystack, flutterwave } = build({
+      settings: { naira_processor: 'paystack' },
+      split: splitWith({ flutterwave: true, paystack: false }),
+    });
+    const res: any = await gateway.initialize('QLZ-1', 'a@b.co');
+    expect(res.data.processor).toBe('flutterwave');
+    expect(paystack.initializePaystackPayment).not.toHaveBeenCalled();
+    expect(flutterwave.initialize).toHaveBeenCalled();
+  });
+
+  it('refuses rather than charge unsplit when no provider can carry the split', async () => {
+    const { gateway, paystack, flutterwave } = build({
+      split: splitWith({}, ['Himba']),
+    });
+    await expect(gateway.initialize('QLZ-1', 'a@b.co')).rejects.toThrow(
+      /Himba can't take payments right now/,
+    );
+    expect(paystack.initializePaystackPayment).not.toHaveBeenCalled();
+    expect(flutterwave.initialize).not.toHaveBeenCalled();
+  });
+
+  it('marks a paid Flutterwave split charge as split', async () => {
+    const { gateway, transactions } = build({
+      tx: { metadata: { payment_method: 'flutterwave', split: { provider: 'flutterwave' } } },
+      flwVerify: jest.fn().mockResolvedValue({ status: 'successful', amount: 10_000, currency: 'NGN', id: 7, raw: {} }),
+    });
+    await gateway.verify('QLZ-1');
+    expect(transactions.settleOnce).toHaveBeenCalledWith(
+      'QLZ-1',
+      expect.objectContaining({ 'metadata.split.applied': true }),
+    );
   });
 });
