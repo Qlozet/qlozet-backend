@@ -51,6 +51,8 @@ const RULES: Rule[] = [
   { test: /^\/admin\/dashboard(\/|$)/, resource: 'dashboard' },
   { test: /^\/admin\/me\/overview$/, resource: 'dashboard' },
   { test: /^\/admin\/businesses\/[^/]+\/(wallet|transactions)$/, resource: 'payments' },
+  // Split-payment subaccount setup (payment/subaccounts.controller.ts).
+  { test: /^\/admin\/payments\/subaccounts(\/|$)/, resource: 'payments', action: 'edit' },
   { test: /^\/admin\/businesses\/[^/]+\/escalate$/, resource: 'tickets', action: 'create' },
   { test: /^\/admin\/(businesses|vendor-notes|vendor\/dashboard)(\/|$)/, resource: 'vendors' },
   { test: /^\/admin\/[^/]+\/(approve|verify|reject|verification-decision|in-review)$/, resource: 'vendors', action: 'edit' },

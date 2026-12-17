@@ -14,8 +14,10 @@ import { BusinessStatus } from '../business/schemas/business.schema';
 describe('Vendor sell gate', () => {
   let stored: any;
   let service: any;
+  let settlementMode: string | undefined;
 
   beforeEach(() => {
+    settlementMode = undefined;
     service = Object.create(OrderValidationService.prototype);
     Object.assign(service, {
       businessModel: {
@@ -23,6 +25,39 @@ describe('Vendor sell gate', () => {
           select: () => ({ lean: async () => stored }),
         }),
       },
+      settingsModel: {
+        findOne: () => ({
+          select: () => ({
+            lean: async () => (settlementMode ? { settlement_mode: settlementMode } : null),
+          }),
+        }),
+      },
+    });
+  });
+
+  describe('split payments', () => {
+    it('needs a working subaccount once split mode is on', async () => {
+      settlementMode = 'split';
+      await expect(
+        assert({ business_name: 'Himba', status: BusinessStatus.APPROVED, split_ready: false }),
+      ).rejects.toThrow(/Himba can't take payments right now/);
+      await expect(
+        assert({ business_name: 'Himba', status: BusinessStatus.APPROVED }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('sells from a store with a subaccount in split mode', async () => {
+      settlementMode = 'split';
+      await expect(
+        assert({ business_name: 'Himba', status: BusinessStatus.APPROVED, split_ready: true }),
+      ).resolves.toBeUndefined();
+    });
+
+    it('ignores subaccounts until split mode is on', async () => {
+      settlementMode = 'wallet';
+      await expect(
+        assert({ business_name: 'Himba', status: BusinessStatus.APPROVED, split_ready: false }),
+      ).resolves.toBeUndefined();
     });
   });
 

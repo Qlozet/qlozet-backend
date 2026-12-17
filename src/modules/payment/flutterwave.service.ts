@@ -228,6 +228,99 @@ export class FlutterwaveService {
     return { id: res.data.data.id, status: String(res.data.data.status) };
   }
 
+  // ── Collection subaccounts (split payments) ──
+  // One per store, pointing at the store's own bank. At checkout we pass the
+  // store's exact share per payment, so the default split set here only
+  // matters if a charge ever names the subaccount without a share.
+
+  /** Create a store's subaccount. Returns both ids Flutterwave hands back. */
+  async createSubaccount(input: {
+    bankCode: string;
+    accountNumber: string;
+    businessName: string;
+    businessMobile: string;
+    businessEmail?: string;
+    /** Qlozet's default cut as a fraction (0.1 = 10%). */
+    defaultCommission: number;
+    businessId: string;
+  }): Promise<{ id: number; subaccountId: string }> {
+    let res: any;
+    try {
+      res = await firstValueFrom(
+        this.http.post(
+          `${FLW_BASE}/subaccounts`,
+          {
+            account_bank: input.bankCode,
+            account_number: input.accountNumber,
+            business_name: input.businessName.slice(0, 100),
+            business_mobile: input.businessMobile,
+            ...(input.businessEmail ? { business_email: input.businessEmail } : {}),
+            country: 'NG',
+            split_type: 'percentage',
+            split_value: input.defaultCommission,
+            meta: [{ meta_name: 'qlozet_business_id', meta_value: input.businessId }],
+          },
+          { headers: this.headers(), timeout: 20000 },
+        ),
+      );
+    } catch (err: any) {
+      const message: string = err?.response?.data?.message || err?.message || '';
+      // Made before but we lost the ids (e.g. a save failed): find it again.
+      if (/already exists/i.test(message)) {
+        const found = await this.findSubaccount(input.bankCode, input.accountNumber);
+        if (found) return found;
+      }
+      throw new BadRequestException(message || 'Flutterwave could not create the subaccount');
+    }
+    const data = res?.data?.data;
+    if (res?.data?.status !== 'success' || !data?.subaccount_id) {
+      throw new BadRequestException(res?.data?.message || 'Flutterwave could not create the subaccount');
+    }
+    return { id: Number(data.id), subaccountId: String(data.subaccount_id) };
+  }
+
+  /** The subaccount already made for this bank account, if any. */
+  async findSubaccount(
+    bankCode: string,
+    accountNumber: string,
+  ): Promise<{ id: number; subaccountId: string } | null> {
+    const res: any = await firstValueFrom(
+      this.http.get(`${FLW_BASE}/subaccounts`, {
+        headers: this.headers(),
+        params: { account_bank: bankCode, account_number: accountNumber },
+        timeout: 15000,
+      }),
+    );
+    const hit = (res?.data?.data ?? []).find(
+      (s: any) =>
+        String(s.account_number) === accountNumber &&
+        String(s.account_bank) === bankCode &&
+        s.subaccount_id,
+    );
+    return hit ? { id: Number(hit.id), subaccountId: String(hit.subaccount_id) } : null;
+  }
+
+  /**
+   * Remove a subaccount (used when a store moves to a different bank:
+   * Flutterwave's update can't change the bank, so we make a new one).
+   */
+  async deleteSubaccount(id: number): Promise<void> {
+    try {
+      await firstValueFrom(
+        this.http.delete(`${FLW_BASE}/subaccounts/${id}`, {
+          headers: this.headers(),
+          timeout: 15000,
+        }),
+      );
+    } catch (err: any) {
+      // Already gone is fine; anything else the caller should hear about.
+      if (err?.response?.status === 404) return;
+      throw new BadRequestException(
+        err?.response?.data?.message || 'Flutterwave could not remove the old subaccount',
+      );
+    }
+  }
+
   /**
    * Is this webhook from Flutterwave? Newer accounts sign the raw body
    * (`flutterwave-signature`: base64 HMAC-SHA256 with the secret hash); older
