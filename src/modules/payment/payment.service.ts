@@ -27,6 +27,7 @@ import {
 } from '../transactions/schema/transaction.schema';
 import { PlatformService } from '../platform/platform.service';
 import { SubaccountService } from './subaccounts.service';
+import { SplitService } from './split.service';
 
 @Injectable()
 export class PaymentService {
@@ -53,6 +54,8 @@ export class PaymentService {
     txReference: string,
     email: string,
     callbackUrl?: string,
+    /** Split payments: each store's share (split.ts paystackSplit). */
+    split?: Record<string, any>,
   ) {
     try {
       const transaction =
@@ -81,6 +84,7 @@ export class PaymentService {
         reference: transaction.reference,
         currency: transaction.currency || 'NGN',
       };
+      if (split?.subaccounts?.length) payload.split = split;
       // Only send a callback_url when FRONTEND_URL is configured — otherwise it
       // becomes "undefined/payment/verify", which Paystack rejects as an invalid
       // URL (a 400 that surfaced here as a generic 502). With it omitted,
@@ -191,16 +195,41 @@ export class PaymentService {
       };
     }
 
+    // Never settle on Paystack's word alone: what was paid must cover what we
+    // asked for, in the same currency.
+    if (data.status === 'success' && !PaymentService.paidEnough(transaction, data)) {
+      this.logger.error(
+        `Paystack ${reference} paid ${data.amount} ${data.currency} (kobo), expected ${transaction.amount} ${transaction.currency || 'NGN'} — not settling.`,
+      );
+      await this.transactionService.attachMetadata(reference, {
+        amount_mismatch: { paid_kobo: data.amount, currency: data.currency },
+      });
+      return {
+        success: true,
+        status: transaction.status,
+        reference,
+        amount: transaction.amount,
+        walletId: transaction.wallet?.toString() || null,
+        transactionType: transaction.type,
+        alreadyProcessed: false,
+        message: 'Payment amount does not match',
+      };
+    }
+
     if (data.status === 'success') {
       // Atomic update to prevent race conditions during rapid requests
+      const set: Record<string, any> = {
+        status: TransactionStatus.SUCCESS,
+        'metadata.paystack': data,
+      };
+      // Split payments: record whether Paystack really sent the stores their
+      // shares. If not, the stores are paid the old way.
+      if ((transaction.metadata as any)?.split) {
+        set['metadata.split.applied'] = SplitService.paystackApplied(data);
+      }
       const updated = await (this.transactionService as any).transactionModel.findOneAndUpdate(
         { _id: transaction._id, status: { $ne: TransactionStatus.SUCCESS } },
-        { 
-          $set: { 
-            status: TransactionStatus.SUCCESS, 
-            'metadata.paystack': data 
-          } 
-        },
+        { $set: set },
         { new: true }
       );
 
@@ -237,6 +266,19 @@ export class PaymentService {
           : 'Payment failed or incomplete',
     };
   }
+  /**
+   * Did a Paystack charge (verify response or webhook data) pay at least the
+   * transaction's amount in its currency? Paystack amounts are kobo.
+   */
+  static paidEnough(transaction: any, data: any): boolean {
+    const want = Math.round((Number(transaction?.amount) || 0) * 100);
+    const ccy = String(transaction?.currency || 'NGN').toUpperCase();
+    const paid = Number(data?.amount);
+    if (!Number.isFinite(paid)) return false;
+    if (data?.currency && String(data.currency).toUpperCase() !== ccy) return false;
+    return paid >= want;
+  }
+
   /** ---------------- Verify Bank Account ---------------- */
   async verifyBankAccount(dto: VerifyBankAccountDto): Promise<boolean> {
     const url = `https://api.paystack.co/bank/resolve?account_number=${dto.account_number}&bank_code=${dto.bank_code}`;

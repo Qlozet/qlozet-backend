@@ -213,6 +213,30 @@ fall back to Paystack for these charges; checkout says "try again shortly".
 
 ---
 
+**Built (branch `feat/split-charges`, with 2b):**
+
+- `payment/split.ts` (pure): commission rule shared with the earnings,
+  `buildSplitPlan` (per-store net in whole kobo; if shares would leave Qlozet
+  less than `feeAllowanceKobo` = 5% + ₦150, every share is trimmed and the
+  trimmed part is `held_back`, because Flutterwave sends the WHOLE payment to
+  the main account when the flat shares exceed what's left after its fee and
+  ₦50 stamp duty), and both provider formats.
+- `payment/split.service.ts`: `planFor(tx)` from the order (items, another
+  shop's fabric, bespoke balance = tailor only; nothing for top-ups,
+  reservation fees, or with split mode off); `readiness` per provider.
+- `NairaGatewayService.initialize`: sends the split, only to providers where
+  every store has a subaccount; refuses ("X can't take payments right now")
+  rather than charge unsplit. Saves `metadata.split` (plan, provider, what was
+  sent, `applied: null`).
+- `applied` is set when the payment is confirmed: Flutterwave verify (true),
+  Paystack verify and webhook (from the `split` Paystack reports back).
+- Earnings: `recordBusinessEarnings` / bespoke balance look for a confirmed
+  split (`metadata.split.applied: true`). Split rows are `settlement:
+  'split'`, released at once, never added to the wallet; a held-back part is a
+  normal wallet row released the same day. No confirmed split: the old way.
+- Security fix: Paystack verify and the Paystack webhook now refuse a payment
+  for less than was asked (`PaymentService.paidEnough`).
+
 ## 5b. Phase 2b: Paystack split as the backup
 
 When Paystack activates the live account.

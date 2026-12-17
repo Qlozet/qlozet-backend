@@ -3,6 +3,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
@@ -19,6 +20,7 @@ import {
   Business,
   BusinessDocument,
 } from '../business/schemas/business.schema';
+import { SplitService } from './split.service';
 
 export type NairaProcessor = 'paystack' | 'flutterwave';
 
@@ -57,6 +59,7 @@ export class NairaGatewayService {
     @InjectModel(Business.name)
     private readonly businessModel: Model<BusinessDocument>,
     @InjectConnection() private readonly connection: Connection,
+    private readonly split: SplitService,
   ) {}
 
   private async settings(): Promise<any> {
@@ -95,19 +98,53 @@ export class NairaGatewayService {
     email: string,
     opts: { returnTo?: 'shop' | 'vendor' } = {},
   ) {
-    const providers = await this.order();
+    let providers = await this.order();
     const returnUrl = this.returnUrl(reference, opts.returnTo);
+
+    // Split payments: a payment that pays stores carries each store's share
+    // to its own subaccount, and only goes to a provider that can carry it.
+    // Never fall back to an unsplit charge: Qlozet would hold store money.
+    const tx: any = await this.transactions.findByReference(reference);
+    const plan = await this.split.planFor(tx);
+    let ready: Awaited<ReturnType<SplitService['readiness']>> | null = null;
+    if (plan) {
+      ready = await this.split.readiness(plan);
+      providers = providers.filter((p) => !!ready![p]);
+      if (!providers.length) {
+        throw new ServiceUnavailableException(
+          ready.notReady.length
+            ? `${ready.notReady.join(', ')} can't take payments right now. Please try again later.`
+            : 'Payments are briefly unavailable. Please try again shortly.',
+        );
+      }
+    }
+
     let lastError: any;
     for (const processor of providers) {
       try {
+        const sent = plan ? this.split.format(processor, plan, ready![processor]!) : undefined;
         const result =
           processor === 'flutterwave'
-            ? await this.initFlutterwave(reference, email, returnUrl)
-            : await this.paystack.initializePaystackPayment(
-                reference,
-                email,
-                opts.returnTo === 'vendor' ? returnUrl : undefined,
-              );
+            ? await this.initFlutterwave(reference, email, returnUrl, sent as any[] | undefined)
+            : sent
+              ? await this.paystack.initializePaystackPayment(
+                  reference,
+                  email,
+                  opts.returnTo === 'vendor' ? returnUrl : undefined,
+                  sent as Record<string, any>,
+                )
+              : await this.paystack.initializePaystackPayment(
+                  reference,
+                  email,
+                  opts.returnTo === 'vendor' ? returnUrl : undefined,
+                );
+        if (plan) {
+          // What we asked for; `applied` is filled in once the provider
+          // confirms the payment (verify / webhook).
+          await this.transactions.attachMetadata(reference, {
+            split: { ...plan, provider: processor, sent, applied: null, built_at: new Date().toISOString() },
+          });
+        }
         await this.stampProcessor(reference, processor);
         delete this.failedAt[processor];
         return {
@@ -148,6 +185,7 @@ export class NairaGatewayService {
     reference: string,
     email: string,
     redirectUrl: string | undefined,
+    subaccounts?: any[],
   ) {
     const tx = await this.transactions.findByReference(reference);
     const { link } = await this.flutterwave.initialize({
@@ -156,6 +194,7 @@ export class NairaGatewayService {
       email,
       currency: tx.currency || 'NGN',
       redirectUrl,
+      subaccounts,
     });
     await this.transactions.attachMetadata(reference, {
       flutterwave: { link, initialized_at: new Date().toISOString() },
@@ -252,6 +291,11 @@ export class NairaGatewayService {
           paid_at: charge.raw?.created_at,
         },
         'metadata.payment_method': 'flutterwave',
+        // Flutterwave splits what we sent at initialize (split.ts keeps the
+        // shares inside what it can carry), so a paid split charge is split.
+        ...(tx.metadata?.split?.provider === 'flutterwave'
+          ? { 'metadata.split.applied': true }
+          : {}),
       });
       return shape(!updated, TransactionStatus.SUCCESS, 'Payment verified successfully');
     }

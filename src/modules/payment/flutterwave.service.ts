@@ -66,6 +66,8 @@ export class FlutterwaveService {
     email: string;
     currency?: string;
     redirectUrl?: string;
+    /** Split payments: each store's exact share (split.ts flutterwaveSubaccounts). */
+    subaccounts?: any[];
   }): Promise<{ link: string }> {
     const payload: Record<string, any> = {
       tx_ref: input.reference,
@@ -79,6 +81,7 @@ export class FlutterwaveService {
       meta: { reference: input.reference },
     };
     if (input.redirectUrl) payload.redirect_url = input.redirectUrl;
+    if (input.subaccounts?.length) payload.subaccounts = input.subaccounts;
 
     try {
       const res: any = await firstValueFrom(

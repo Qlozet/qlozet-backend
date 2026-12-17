@@ -49,6 +49,13 @@ export class BusinessEarning extends Document {
     default: 'completion',
   })
   milestone: string;
+
+  // How the store got this money. 'split': the payment sent it straight to
+  // the store's bank (docs/split-payments-plan.md), so it is released at once
+  // and never sat in the wallet. 'wallet': Qlozet received it and the store
+  // is paid from its wallet (the old way, and any part a split couldn't carry).
+  @Prop({ type: String, enum: ['wallet', 'split'], default: 'wallet' })
+  settlement?: string;
 }
 
 export const BusinessEarningSchema =
