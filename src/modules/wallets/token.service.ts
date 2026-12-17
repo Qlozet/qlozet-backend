@@ -18,6 +18,7 @@ import { CurrencyService } from '../currency/currency.service';
 import { WalletsService } from './wallets.service';
 import { PlatformService } from '../platform/platform.service';
 import { TransactionService } from '../transactions/transactions.service';
+import { NairaGatewayService } from '../payment/naira-gateway.service';
 import { TransactionType, TransactionStatus } from '../transactions/schema/transaction.schema';
 
 /** The AI features paid for in tokens; each has a price in the admin settings. */
@@ -42,6 +43,7 @@ export class TokenService {
     @InjectModel(Token.name) private tokenModel: Model<TokenDocument>,
     @InjectModel(TokenTransaction.name)
     private tokenTransactionModel: Model<TokenTransactionDocument>,
+    private readonly nairaGateway: NairaGatewayService,
   ) { }
 
   // Token wallets are keyed by `customer` or `business` — there is no `user`
@@ -272,12 +274,118 @@ export class TokenService {
    * prices the pack and adds its bonus. A bare `tokenAmount` is for apps that
    * predate packs; it pays the dearest per-token rate and gets no bonus.
    */
-  async purchase(
-    tokenAmount: number | undefined,
-    business?: string,
-    customer?: string,
-    packId?: string,
+  /**
+   * Buy a token pack by card: a charge of its own (no wallet, no split; tokens
+   * are Qlozet's product). Tokens land when the payment is confirmed, through
+   * creditCardPurchase. Returns where to send the person to pay.
+   */
+  async startCardPurchase(
+    packId: string,
+    who: { customer?: string; business?: string },
+    email: string,
   ) {
+    if (!packId) throw new BadRequestException('Choose a token pack.');
+    const p = await this.packPrice(undefined, packId);
+    const initiator = new Types.ObjectId(who.customer || who.business);
+    const tx: any = await this.transactionService.create({
+      initiator,
+      amount: p.price,
+      type: TransactionType.DEBIT,
+      channel: 'token_purchase',
+      description: `Bought the ${p.label}: ${p.totalTokens} tokens${p.bonusTokens ? ` (${p.bonusTokens} free)` : ''}`,
+      metadata: {
+        token_purchase: {
+          pack_id: packId,
+          paid_tokens: p.paidTokens,
+          bonus_tokens: p.bonusTokens,
+          total_tokens: p.totalTokens,
+          customer: who.customer ?? null,
+          business: who.business ?? null,
+        },
+      },
+    } as any);
+    const result: any = await this.nairaGateway.initialize(tx.reference, email, {
+      returnTo: who.business ? 'vendor' : 'shop',
+    });
+    return {
+      reference: tx.reference,
+      amount: p.price,
+      tokens: p.totalTokens,
+      ...result.data,
+      authorization_url: result.data?.paymentUrl,
+    };
+  }
+
+  /**
+   * Give the tokens for a paid card purchase, once (webhook and return page
+   * both call this). True when this call credited them.
+   */
+  async creditCardPurchase(tx: any): Promise<boolean> {
+    const tp = tx?.metadata?.token_purchase;
+    if (!tp || tx.status !== TransactionStatus.SUCCESS) return false;
+    const first = await this.transactionService.claimMetadataFlag(tx.reference, 'tokens_credited');
+    if (!first) return false;
+    try {
+      const filter: any = tp.customer
+        ? { customer: new Types.ObjectId(String(tp.customer)) }
+        : { business: new Types.ObjectId(String(tp.business)) };
+      const total = Number(tp.total_tokens) || 0;
+      const tokenWallet = await this.tokenModel.findOneAndUpdate(
+        filter,
+        { $inc: { tokens: total, lifetimeEarned: total } },
+        { new: true, upsert: true },
+      );
+      await this.tokenTransactionModel.create({
+        token: tokenWallet._id,
+        type: TokenTransactionType.PURCHASE,
+        amount: total,
+        feature: `pack:${tp.pack_id}`,
+        metadata: {
+          paid_tokens: tp.paid_tokens,
+          bonus_tokens: tp.bonus_tokens,
+          payment_reference: tx.reference,
+        },
+      });
+      return true;
+    } catch (err) {
+      // Let a retry (webhook or return page) credit them.
+      await this.transactionService
+        .attachMetadata(tx.reference, { tokens_credited: false })
+        .catch(() => undefined);
+      throw err;
+    }
+  }
+
+  /**
+   * The return page: confirm the payment with the provider and give the
+   * tokens. Only the person who started it can check it.
+   */
+  async confirmCardPurchase(reference: string, who: { customer?: string; business?: string }) {
+    const tx: any = await this.transactionService.findByReference(reference);
+    const tp = tx?.metadata?.token_purchase;
+    const mine =
+      !!tp &&
+      ((who.business && String(tp.business) === String(who.business)) ||
+        (!who.business && who.customer && String(tp.customer) === String(who.customer)));
+    if (!mine) throw new NotFoundException('Token purchase not found');
+    if (tx.status !== TransactionStatus.SUCCESS) {
+      await this.nairaGateway.verify(reference).catch(() => undefined);
+    }
+    const fresh: any = await this.transactionService.findByReference(reference);
+    if (fresh.status === TransactionStatus.SUCCESS) {
+      await this.creditCardPurchase(fresh);
+    }
+    const tokens = await this.balance(who.business, who.customer).catch(() => null);
+    return {
+      reference,
+      status: fresh.status,
+      tokens_added: fresh.status === TransactionStatus.SUCCESS ? Number(tp.total_tokens) || 0 : 0,
+      balance: tokens,
+    };
+  }
+
+  /** The price of a pack (or, for old apps, a token count). */
+  private async packPrice(tokenAmount: number | undefined, packId?: string) {
     const settings: any = await this.platformService.getSettings();
     let price: number;
     let paidTokens: number;
@@ -305,7 +413,16 @@ export class TokenService {
       paidTokens = tokenAmount;
       label = 'tokens';
     }
-    const totalTokens = paidTokens + bonusTokens;
+    return { price, paidTokens, bonusTokens, label, totalTokens: paidTokens + bonusTokens };
+  }
+
+  async purchase(
+    tokenAmount: number | undefined,
+    business?: string,
+    customer?: string,
+    packId?: string,
+  ) {
+    const { price, paidTokens, bonusTokens, label, totalTokens } = await this.packPrice(tokenAmount, packId);
     const tokenPrice = { amount: price };
 
     const wallet = await this.walletService.getWallet(customer, business);

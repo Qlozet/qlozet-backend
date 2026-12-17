@@ -6,6 +6,7 @@
   "private": true,
   "license": "UNLICENSED",
   "scripts": {
+    "check:boot": "node scripts/boot-check.js",
     "seed:run": "ts-node -r tsconfig-paths/register scripts/seed.ts run",
     "seed:clear": "ts-node -r tsconfig-paths/register scripts/seed.ts clear",
     "seed:permissions": "ts-node -r tsconfig-paths/register scripts/seed.ts permissions",

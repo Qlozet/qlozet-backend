@@ -352,6 +352,30 @@ before it recovers them. Add an admin balance check + alert.
   sends the store's share of that part by transfer, because there is no card
   money to split.
 
+**Built (branch `feat/split-no-topups`), backend only; the apps still need their side:**
+
+- Token packs by card: `POST /token/customer/checkout` and
+  `POST /token/vendor/checkout` `{ pack_id }` start a charge of their own
+  (channel `token_purchase`, no wallet, no order, so never split) and return
+  `authorization_url` + `reference`. After paying, the app calls
+  `GET /token/checkout/:reference` (only the buyer can), which confirms with
+  the provider and gives the tokens. The webhook (`handleChargeSuccess`), the
+  generic `POST /webhook/verify/:reference` and the 10-minute reconcile cron
+  give them too; `metadata.tokens_credited` makes it once only.
+  `POST /token/*/purchase` (from the wallet) still works for existing balances.
+- Shopper top-ups are refused in split mode (`WalletsService.fundWallet`);
+  stores can still top up, which pays what they owe.
+- `GET /wallets/refunds` (shoppers): each refund with `destination`
+  `card | wallet | bank_transfer` and `status` (`refunded`,
+  `waiting_for_transfer`), for the "Refunds" screen.
+- Kept for now: paying an order from an existing wallet balance (it stays
+  spendable credit). In split mode those orders' store earnings still go the
+  wallet way (held, then paid out), so this is the Qlozet-credit question in
+  the "Later" bullet below.
+- `npm run check:boot` (after `npm run build`) starts the whole app against
+  an in-memory Mongo, to catch a provider Nest can't resolve before a deploy
+  does (2026-12-17: a missing `FloatService` export took production down).
+
 ---
 
 ## 8. Phase 5: clean up and paperwork

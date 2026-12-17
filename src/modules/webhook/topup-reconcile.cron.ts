@@ -54,6 +54,28 @@ export function topUpReconcileFilter(now: Date) {
   };
 }
 
+/** Token packs bought by card: pending ones, and paid ones whose tokens never landed. */
+export function tokenPurchaseReconcileFilter(now: Date) {
+  const window = {
+    $gte: new Date(now.getTime() - TOPUP_RECONCILE_MAX_AGE_MS),
+    $lte: new Date(now.getTime() - TOPUP_RECONCILE_MIN_AGE_MS),
+  };
+  return {
+    channel: 'token_purchase',
+    $or: [
+      { status: TransactionStatus.PENDING, createdAt: window },
+      {
+        status: TransactionStatus.SUCCESS,
+        'metadata.tokens_credited': { $ne: true },
+        createdAt: {
+          $gte: new Date(now.getTime() - UNCREDITED_LOOKBACK_MS),
+          $lte: window.$lte,
+        },
+      },
+    ],
+  };
+}
+
 /**
  * Credits wallet top-ups that were paid but never confirmed, and paid ones
  * that were marked paid but never credited.
@@ -76,12 +98,19 @@ export class TopUpReconcileCron {
 
   @Cron(CronExpression.EVERY_10_MINUTES)
   async run(now: Date = new Date()): Promise<number> {
-    const pending = await this.transactionModel
+    const topUps = await this.transactionModel
       .find(topUpReconcileFilter(now))
       .sort({ createdAt: -1 })
       .limit(TOPUP_RECONCILE_BATCH)
       .select('reference')
       .lean();
+    const tokenBuys = await this.transactionModel
+      .find(tokenPurchaseReconcileFilter(now))
+      .sort({ createdAt: -1 })
+      .limit(TOPUP_RECONCILE_BATCH)
+      .select('reference')
+      .lean();
+    const pending = [...(topUps as any[]), ...(tokenBuys as any[])];
 
     let credited = 0;
     for (const t of pending as any[]) {

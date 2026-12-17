@@ -108,14 +108,20 @@ describe('verifyAndFinalize: a top-up marked paid but never credited', () => {
 });
 
 describe('TopUpReconcileCron', () => {
-  const model = (refs: string[]) => {
-    const q: any = {
-      sort: () => q,
-      limit: () => q,
-      select: () => q,
-      lean: async () => refs.map((reference) => ({ reference })),
+  // Top-ups come back for the top-up query; token purchases for theirs.
+  const model = (refs: string[], tokenRefs: string[] = []) => {
+    const q = (list: string[]): any => {
+      const self: any = {
+        sort: () => self,
+        limit: () => self,
+        select: () => self,
+        lean: async () => list.map((reference) => ({ reference })),
+      };
+      return self;
     };
-    return { find: jest.fn(() => q) } as any;
+    return {
+      find: jest.fn((filter: any) => q(filter?.channel === 'token_purchase' ? tokenRefs : refs)),
+    } as any;
   };
 
   it('confirms each through verifyAndFinalize and counts the credited ones', async () => {
@@ -127,5 +133,12 @@ describe('TopUpReconcileCron', () => {
     const cron = new TopUpReconcileCron({ verifyAndFinalize } as any, model(['a', 'b', 'c']));
     await expect(cron.run()).resolves.toBe(1);
     expect(verifyAndFinalize.mock.calls.map((c) => c[0])).toEqual(['a', 'b', 'c']);
+  });
+
+  it('also confirms token packs bought by card', async () => {
+    const verifyAndFinalize = jest.fn().mockResolvedValue({ success: true, status: 'success' });
+    const cron = new TopUpReconcileCron({ verifyAndFinalize } as any, model(['a'], ['t1']));
+    await expect(cron.run()).resolves.toBe(2);
+    expect(verifyAndFinalize.mock.calls.map((c) => c[0])).toEqual(['a', 't1']);
   });
 });

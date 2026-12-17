@@ -518,6 +518,21 @@ export class TransactionService {
     return updated;
   }
 
+  /** A shopper's REFUND rows (not stores' claw-backs), newest first. */
+  async refundsForCustomer(customerId: string, skip: number, limit: number) {
+    const filter = {
+      ...ObjectIdUtils.refMatch('initiator', customerId),
+      type: TransactionType.REFUND,
+      status: { $in: [TransactionStatus.SUCCESS, TransactionStatus.PENDING] },
+      'metadata.clawback': { $ne: true },
+    };
+    const [rows, total] = await Promise.all([
+      this.transactionModel.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+      this.transactionModel.countDocuments(filter),
+    ]);
+    return { rows, total };
+  }
+
   /** Kobo already refunded to the card from one naira charge (sent or settled). */
   async nairaRefundedKobo(chargeReference: string): Promise<number> {
     const rows = await this.transactionModel
