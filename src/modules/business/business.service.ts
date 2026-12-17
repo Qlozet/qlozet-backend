@@ -130,6 +130,14 @@ export function vendorBodyType(
   };
 }
 
+/** Payout bank fields: only Settings > Payout may change them (see updateBusinessProfile). */
+const PAYOUT_FIELDS = [
+  'payout_bank_name',
+  'payout_bank_code',
+  'payout_account_number',
+  'payout_account_name',
+] as const;
+
 @Injectable()
 export class BusinessService {
   private readonly logger = new Logger(BusinessService.name);
@@ -1214,6 +1222,27 @@ export class BusinessService {
 
   async updateBusinessProfile(businessId: string, dto: any) {
     const set: Record<string, unknown> = { ...dto };
+    // The payout bank is where split payments send the store's share, so it
+    // only changes through Settings > Payout, which checks the account and
+    // moves the store's subaccounts with it. A profile edit carrying the same
+    // values (the admin drawer sends them back) is fine; a different one is not.
+    const payoutKeys = PAYOUT_FIELDS.filter((k) => dto?.[k] !== undefined);
+    if (payoutKeys.length) {
+      const current: any = await this.businessModel
+        .findById(businessId)
+        .select(PAYOUT_FIELDS.join(' '))
+        .lean();
+      if (!current) throw new NotFoundException('Business not found');
+      const changed = payoutKeys.filter(
+        (k) => String(dto[k] ?? '').trim() !== String(current[k] ?? '').trim(),
+      );
+      if (changed.length) {
+        throw new BadRequestException(
+          "Bank details can only be changed in the store's Settings > Payout, so the account is checked before payments go to it.",
+        );
+      }
+      for (const k of payoutKeys) delete set[k];
+    }
     // What the store sells and the bespoke switch move together
     // (offerings.ts), so read the current pair when either is sent.
     if (dto?.offerings !== undefined || typeof dto?.accepts_bespoke === 'boolean') {

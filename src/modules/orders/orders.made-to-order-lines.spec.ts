@@ -18,7 +18,7 @@ describe('made-to-order order lines', () => {
       clothing: { type: clothingType, color_variants: [], fabrics: [], styles: [], accessories: [] },
     };
     const productModel: any = { findById: jest.fn(async () => product) };
-    const service = new OrderValidationService(productModel, {} as any);
+    const service = new OrderValidationService(productModel, {} as any, {} as any);
     jest.spyOn(service as any, 'assertVendorMaySell').mockResolvedValue(undefined);
     return { service, product };
   };

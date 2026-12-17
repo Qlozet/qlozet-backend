@@ -159,6 +159,8 @@ describe('WalletsService.getAdminVendorWallet', () => {
       bank_name: 'GTBank',
       account_name: 'BANTU BLUE LTD',
       account_number: '******6789',
+      // Not set up for split payments yet.
+      split: { flutterwave: false, paystack: false, problem: null, checked_at: null },
     });
   });
 });
