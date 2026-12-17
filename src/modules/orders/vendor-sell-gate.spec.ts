@@ -15,20 +15,30 @@ describe('Vendor sell gate', () => {
   let stored: any;
   let service: any;
   let settlementMode: string | undefined;
+  let debtLimit: number | undefined;
+  let owedWallet: any;
 
   beforeEach(() => {
     settlementMode = undefined;
+    debtLimit = undefined;
+    owedWallet = null;
     service = Object.create(OrderValidationService.prototype);
     Object.assign(service, {
       businessModel: {
         findById: () => ({
           select: () => ({ lean: async () => stored }),
         }),
+        db: {
+          models: {
+            Wallet: { findOne: () => ({ select: () => ({ lean: async () => owedWallet }) }) },
+          },
+        },
       },
       settingsModel: {
         findOne: () => ({
           select: () => ({
-            lean: async () => (settlementMode ? { settlement_mode: settlementMode } : null),
+            lean: async () =>
+              settlementMode ? { settlement_mode: settlementMode, split_debt_limit: debtLimit } : null,
           }),
         }),
       },
@@ -44,6 +54,21 @@ describe('Vendor sell gate', () => {
       await expect(
         assert({ business_name: 'Himba', status: BusinessStatus.APPROVED }),
       ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('pauses a split store that owes more than the limit', async () => {
+      settlementMode = 'split';
+      const himba = { business_name: 'Himba', status: BusinessStatus.APPROVED, split_ready: true };
+      owedWallet = { owed_balance: 40_000, owed_reserved: 15_000 };
+      await expect(assert(himba)).rejects.toThrow(/Himba can't take orders right now/);
+      owedWallet = { owed_balance: 50_000, owed_reserved: 0 };
+      await expect(assert(himba)).resolves.toBeUndefined();
+      debtLimit = 0; // limit off
+      owedWallet = { owed_balance: 900_000 };
+      await expect(assert(himba)).resolves.toBeUndefined();
+      settlementMode = 'wallet';
+      debtLimit = 10;
+      await expect(assert(himba)).resolves.toBeUndefined();
     });
 
     it('sells from a store with a subaccount in split mode', async () => {

@@ -299,6 +299,41 @@ out the same day by `NairaGatewayService.payout`, never left sitting.
 Flutterwave (and later Paystack) balance must hold enough to cover refunds
 before it recovers them. Add an admin balance check + alert.
 
+**Built (branch `feat/split-refunds`):**
+
+- `WalletsService.refundToCard`: Stripe charges as before, then naira charges
+  with `metadata.split.applied` (`TransactionService.splitChargesForOrder`),
+  oldest first, through `NairaGatewayService.refundCard` (Flutterwave by
+  charge id, Paystack by charge reference via the new
+  `PaymentService.refundPaystackCharge`; the reference vs orderId bug is
+  fixed there and in `paystack.provider.ts`). Each refund is a REFUND row
+  `refund_type: 'naira_card'` with `refund_amount_kobo`, so a charge is never
+  refunded past what it took.
+- What a split card can't take becomes a PENDING REFUND row
+  `refund_type: 'bank_transfer'`, never a wallet credit. Admin:
+  `GET /admin/payments/refunds`, `PATCH /admin/payments/refunds/:reference/paid`
+  (note required), and it shows in the assistant work queue
+  (`refunds_to_transfer`). It counts as refunded for the cancelled-order
+  reconcile cron, so nobody is paid twice.
+- Every card refund path (cancel, partial/item refunds, returns, disputes,
+  paid-after-cancel) calls `refundToCard`. Orders carry `split_paid`, so the
+  shopper is told the refund went to their card.
+- Paid after cancel on a split charge: the stores' shares are booked as owed
+  (`chargeBackSplitShares`).
+- `DebtRecoveryService`: reserve at initialize (`owed_balance` to the new
+  `wallet.owed_reserved`, `applyRecovery` trims the shares), settle on a split
+  payment (a `debt_recovery` DEBIT in the store history), release on failure,
+  no split, or 24h unpaid (30-minute tidy cron). A late success after release
+  takes it again.
+- Debt limit: `split_debt_limit` (default ₦50,000, 0 = off); over it, the store
+  can't be sold from in split mode. Days-old debt is not checked yet.
+- Pay what you owe: any credit to a store wallet (a top-up) settles owed first.
+- Float: `GET /admin/payments/refunds/float` reads both provider balances;
+  a 3-hourly cron logs an error under ₦100,000 while split mode is on.
+- Not built: same-day auto payout of a positive split-store balance (waits for
+  live payouts; stores withdraw as today), a float alert beyond the log, and
+  the console screens (held refunds, float, "Pay what you owe" button).
+
 ---
 
 ## 7. Phase 4: shoppers stop topping up

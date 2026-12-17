@@ -66,6 +66,11 @@ export interface StoreShare {
    * receives it and pays it to the store the old way.
    */
   held_back: number;
+  /**
+   * Taken out of this payment's share to pay what the store owes from
+   * earlier refunds (naira). Qlozet receives it instead of the store.
+   */
+  recovered?: number;
 }
 
 export interface SplitPlan {
@@ -135,6 +140,26 @@ export function buildSplitPlan(
 
   const toStores = shares.reduce((s, x) => s + x.amount_kobo, 0);
   return { total_kobo: totalKobo, shares, qlozet_kobo: totalKobo - toStores };
+}
+
+/**
+ * Take what stores owe out of their shares. `owed` maps a store to the naira
+ * reserved from its debt for this payment; no share goes below zero, and what
+ * is taken lands with Qlozet. Returns a new plan.
+ */
+export function applyRecovery(
+  plan: SplitPlan,
+  owed: Record<string, number>,
+): SplitPlan {
+  let qlozet = plan.qlozet_kobo;
+  const shares = plan.shares.map((s) => {
+    const wantKobo = Math.floor((Number(owed[s.business]) || 0) * 100 + 1e-6);
+    const takeKobo = Math.max(0, Math.min(wantKobo, s.amount_kobo));
+    if (!takeKobo) return { ...s };
+    qlozet += takeKobo;
+    return { ...s, amount_kobo: s.amount_kobo - takeKobo, recovered: takeKobo / 100 };
+  });
+  return { ...plan, shares, qlozet_kobo: qlozet };
 }
 
 /** Flutterwave `subaccounts` for POST /v3/payments: the store gets exactly its share. */

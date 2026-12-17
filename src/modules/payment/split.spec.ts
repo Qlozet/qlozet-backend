@@ -1,4 +1,5 @@
 import {
+  applyRecovery,
   balanceCommissionOn,
   buildSplitPlan,
   commissionOn,
@@ -128,5 +129,21 @@ describe('split payments', () => {
     expect(parts).toEqual([10, 20]);
     const odd = heldBackPerItem(10, [1, 1, 1]);
     expect(odd.reduce((a, b) => a + b, 0)).toBeCloseTo(10, 2);
+  });
+  it('takes what a store owes out of its share, never below zero', () => {
+    const plan = buildSplitPlan(25000, [line('a', 10000), line('b', 15000)]);
+    const before = plan.qlozet_kobo;
+    const out = applyRecovery(plan, { a: 2500.555, b: 999999 });
+    const a = out.shares.find((s) => s.business === 'a')!;
+    const b = out.shares.find((s) => s.business === 'b')!;
+    expect(a.amount_kobo).toBe(900000 - 250055);
+    expect(a.recovered).toBe(2500.55);
+    expect(b.amount_kobo).toBe(0);
+    expect(b.recovered).toBe(13500);
+    expect(out.qlozet_kobo).toBe(before + 250055 + 1350000);
+    // The total never changes, and the original plan is untouched.
+    expect(out.qlozet_kobo + out.shares.reduce((t, s) => t + s.amount_kobo, 0)).toBe(out.total_kobo);
+    expect(plan.shares[0].amount_kobo).toBe(900000);
+    expect(applyRecovery(plan, {})).toEqual(plan);
   });
 });

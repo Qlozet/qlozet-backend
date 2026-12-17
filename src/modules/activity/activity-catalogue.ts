@@ -77,6 +77,10 @@ export const ACTIVITY_CATALOGUE: Record<string, ActivitySpec> = {
   'SubaccountsController.syncPending': {
     label: 'Set up payment accounts for stores',
   },
+  'ManualRefundsController.markPaid': {
+    label: 'Paid a refund by bank transfer',
+    keep: ['note'],
+  },
   'SubaccountsController.syncOne': {
     label: "Set up a store's payment accounts",
     target: 'store',

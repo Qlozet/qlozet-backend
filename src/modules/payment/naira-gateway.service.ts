@@ -21,6 +21,8 @@ import {
   BusinessDocument,
 } from '../business/schemas/business.schema';
 import { SplitService } from './split.service';
+import { DebtRecoveryService } from './debt-recovery.service';
+import { applyRecovery } from './split';
 
 export type NairaProcessor = 'paystack' | 'flutterwave';
 
@@ -60,6 +62,7 @@ export class NairaGatewayService {
     private readonly businessModel: Model<BusinessDocument>,
     @InjectConnection() private readonly connection: Connection,
     private readonly split: SplitService,
+    private readonly debts: DebtRecoveryService,
   ) {}
 
   private async settings(): Promise<any> {
@@ -105,7 +108,7 @@ export class NairaGatewayService {
     // to its own subaccount, and only goes to a provider that can carry it.
     // Never fall back to an unsplit charge: Qlozet would hold store money.
     const tx: any = await this.transactions.findByReference(reference);
-    const plan = await this.split.planFor(tx);
+    let plan = await this.split.planFor(tx);
     let ready: Awaited<ReturnType<SplitService['readiness']>> | null = null;
     if (plan) {
       ready = await this.split.readiness(plan);
@@ -117,6 +120,9 @@ export class NairaGatewayService {
             : 'Payments are briefly unavailable. Please try again shortly.',
         );
       }
+      // What a store owes from earlier refunds comes out of its share.
+      const owed = await this.debts.reserve(tx, plan);
+      if (Object.keys(owed).length) plan = applyRecovery(plan, owed);
     }
 
     let lastError: any;
@@ -163,6 +169,8 @@ export class NairaGatewayService {
         );
       }
     }
+    // Nothing started: give back any debt set aside for this payment.
+    if (plan) await this.debts.release(reference).catch(() => undefined);
     throw lastError;
   }
 
@@ -315,9 +323,10 @@ export class NairaGatewayService {
       if (!id) throw new BadRequestException('No Flutterwave charge on this transaction.');
       return this.flutterwave.refund(id, amount);
     }
-    // Paystack refunds live on TransactionService.
+    // A partial refund names the charge by its own reference (the old
+    // partialRefundPaystack looks charges up by order id instead).
     return amount != null
-      ? this.transactions.partialRefundPaystack(reference, amount)
+      ? this.paystack.refundPaystackCharge(reference, Math.round(amount * 100))
       : this.transactions.refundPaystackPayment(reference);
   }
 

@@ -668,4 +668,14 @@ export class UpdatePlatformSettingsDto {
   @IsOptional()
   @IsIn(['wallet', 'split'])
   settlement_mode?: 'wallet' | 'split';
+
+  @ApiPropertyOptional({
+    description:
+      "Split mode: a store owing more than this (₦, from refunds) can't be sold from until it pays. 0 = no limit",
+    example: 50000,
+  })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  split_debt_limit?: number;
 }

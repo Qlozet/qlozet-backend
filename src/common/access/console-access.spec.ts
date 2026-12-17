@@ -50,6 +50,12 @@ describe('resolveConsoleCell', () => {
     expect(cell('POST', '/api/admin/payments/subaccounts/abc/sync')).toEqual({ resource: 'payments', action: 'edit' });
   });
 
+  it('refunds held for a bank transfer are payments', () => {
+    expect(cell('GET', '/api/admin/payments/refunds')).toEqual({ resource: 'payments', action: 'view' });
+    expect(cell('GET', '/api/admin/payments/refunds/float')).toEqual({ resource: 'payments', action: 'view' });
+    expect(cell('PATCH', '/api/admin/payments/refunds/QLZ-1/paid')).toEqual({ resource: 'payments', action: 'edit' });
+  });
+
   it('maps the console-only user routes to admin management', () => {
     expect(cell('GET', '/api/users/admins')).toEqual({ resource: 'admin-management', action: 'view' });
     expect(cell('POST', '/api/users/admins')).toEqual({ resource: 'admin-management', action: 'create' });

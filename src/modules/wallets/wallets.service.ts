@@ -24,15 +24,21 @@ import {
 import { ObjectIdUtils } from '../../common/utils/objectId.utils';
 import { StripeProvider } from '../payment-providers/stripe.provider';
 
-/** What refundToStripeCard did; null from it means the order was not paid through Stripe. */
+/** What refundToCard did; null from it means the order was not paid by a card we refund to. */
 export interface CardRefundOutcome {
-  /** Minor units sent back to the card (cents for USD). */
+  /** Minor units sent back to the card (cents for USD, kobo for NGN). */
   refunded_minor: number;
-  /** The charge's currency, e.g. USD. */
+  /** The charge's currency, e.g. USD or NGN. */
   currency: string;
-  /** Naira still owed after the card refund: Stripe refused, or the charge ran out. */
+  /** Naira still owed after the card refund: Stripe refused, or the charge ran out. The caller puts it in the wallet. */
   remaining: number;
-  /** Stripe's error when it refused. */
+  /**
+   * Naira a split-paid card could not take, held for admin to pay by bank
+   * transfer (a pending REFUND row, refund_type bank_transfer). Never put in
+   * the wallet: split orders' money never sits with Qlozet.
+   */
+  manual?: number;
+  /** The provider's error when it refused. */
   error?: string;
 }
 
@@ -148,6 +154,13 @@ export class WalletsService {
       { new: true },
     );
     if (!wallet) throw new NotFoundException('Wallet not found');
+    // A store's money pays what it owes first (reconcileBusinessWallet does
+    // the same). This is also how a store pays its debt: it tops up.
+    if (wallet.business && (wallet.owed_balance || 0) > 0) {
+      await this.settleOwed(wallet.business as any).catch((err: any) =>
+        this.logger.warn(`[Wallet] Could not settle owed for ${wallet.business}: ${err?.message}`),
+      );
+    }
     return wallet;
   }
 
@@ -340,9 +353,9 @@ export class WalletsService {
       );
       return null;
     }
-    // A dollar card payment goes back to the card (see refundToStripeCard);
-    // only what the card could not take lands in the wallet.
-    const card = await this.refundToStripeCard(opts);
+    // A dollar or split-paid card payment goes back to the card (see
+    // refundToCard); only what a dollar card could not take lands in the wallet.
+    const card = await this.refundToCard(opts);
     const toWallet = card ? card.remaining : amount;
     if (!(toWallet > 0)) return { walletId: null, card };
     const wallet = await this.getOrCreateWallet({ customer: customerId });
@@ -476,6 +489,151 @@ export class WalletsService {
       }
     }
     return { refunded_minor: refundedMinor, currency, remaining: Math.max(0, remaining), ...(error ? { error } : {}) };
+  }
+
+  /**
+   * Send a refund back to the card that paid: a dollar (Stripe) charge, or a
+   * naira charge that was split to the stores. Null when the order was paid
+   * neither way (the caller refunds to the wallet as before).
+   */
+  async refundToCard(opts: {
+    order: { _id: any; reference?: string; customer?: any };
+    amount: number;
+    reason: string;
+    description?: string;
+    metadata?: Record<string, any>;
+    /** Refund this charge first (a bespoke balance paid after the order closed). */
+    chargeReference?: string;
+  }): Promise<CardRefundOutcome | null> {
+    const stripe = await this.refundToStripeCard(opts);
+    if (stripe) return stripe;
+    return this.refundToSplitCard(opts);
+  }
+
+  /**
+   * Refund (part of) an order paid by naira card with a split back to that
+   * card, through the provider that took it (Flutterwave or Paystack). The
+   * stores were paid at checkout, so the money can't come from a wallet: it
+   * goes back to the card, and what the card can't take (refused, or more
+   * than was charged) is held for admin to pay by bank transfer. Each
+   * store's share of the refund is already in its owed balance (the earnings
+   * reversal), which the next split recovers. Never throws.
+   */
+  async refundToSplitCard(opts: {
+    order: { _id: any; reference?: string; customer?: any };
+    amount: number;
+    reason: string;
+    description?: string;
+    metadata?: Record<string, any>;
+    chargeReference?: string;
+  }): Promise<CardRefundOutcome | null> {
+    const { order, reason } = opts;
+    if (!(opts.amount > 0)) return null;
+    let charges: any[];
+    try {
+      charges = await this.transactionService.splitChargesForOrder(String(order._id));
+    } catch (err: any) {
+      this.logger.error(
+        `[Refund] Could not look up split charges for ${order.reference ?? order._id}: ${err?.message}`,
+      );
+      return null;
+    }
+    if (!charges?.length) return null;
+    if (opts.chargeReference) {
+      charges = [
+        ...charges.filter((c) => c.reference === opts.chargeReference),
+        ...charges.filter((c) => c.reference !== opts.chargeReference),
+      ];
+    }
+
+    let remainingKobo = Math.round(opts.amount * 100);
+    let refundedKobo = 0;
+    let error: string | undefined;
+    const description = opts.description ?? `Refund for order ${order.reference ?? ''}: ${reason}`;
+    const initiator = order.customer ? new Types.ObjectId(String(order.customer)) : undefined;
+
+    for (const charge of charges) {
+      if (remainingKobo <= 0) break;
+      try {
+        const already = await this.transactionService.nairaRefundedKobo(charge.reference);
+        const left = Math.round(Number(charge.amount) * 100) - already;
+        if (left <= 0) continue;
+        const kobo = Math.min(remainingKobo, left);
+        const provider = charge.metadata?.split?.provider ?? charge.metadata?.payment_method;
+        const raw = await this.nairaGateway.refundCard(charge.reference, kobo / 100);
+        await this.transactionService.create({
+          initiator,
+          order: order._id,
+          type: TransactionType.REFUND,
+          amount: kobo / 100,
+          // The provider has accepted it; the card shows it in a few days.
+          status: TransactionStatus.SUCCESS,
+          description,
+          channel: 'refund',
+          metadata: {
+            order_reference: order.reference,
+            refund_type: 'naira_card',
+            reason,
+            original_transaction: charge.reference,
+            refund_amount_kobo: kobo,
+            provider,
+            provider_refund_id: (raw as any)?.id ?? null,
+            ...(opts.metadata ?? {}),
+          },
+        } as any);
+        refundedKobo += kobo;
+        remainingKobo -= kobo;
+        this.logger.log(
+          `[Refund] ₦${kobo / 100} refunded to the card (${provider}) for order ${order.reference ?? order._id} (${reason})`,
+        );
+      } catch (err: any) {
+        error = err?.message ?? String(err);
+        this.logger.error(
+          `[Refund] Card refund failed for order ${order.reference ?? order._id} (${reason}): ${error}. ₦${remainingKobo / 100} is held for a bank transfer.`,
+        );
+        break;
+      }
+    }
+
+    let manual: number | undefined;
+    if (remainingKobo > 0) {
+      manual = remainingKobo / 100;
+      try {
+        await this.transactionService.create({
+          initiator,
+          order: order._id,
+          type: TransactionType.REFUND,
+          amount: manual,
+          status: TransactionStatus.PENDING,
+          description: `${description} (to be paid by bank transfer)`,
+          channel: 'refund',
+          metadata: {
+            order_reference: order.reference,
+            refund_type: 'bank_transfer',
+            reason,
+            original_transaction: charges[0].reference,
+            ...(error ? { card_refund_failed: error } : { card_refund_failed: 'more than the card charge' }),
+            ...(opts.metadata ?? {}),
+          },
+        } as any);
+      } catch (err: any) {
+        this.logger.error(
+          `[Refund] Could not record the bank-transfer refund of ₦${manual} for ${order.reference ?? order._id}: ${err?.message}`,
+        );
+      }
+    }
+    return {
+      refunded_minor: refundedKobo,
+      currency: 'NGN',
+      remaining: 0,
+      ...(manual ? { manual } : {}),
+      ...(error ? { error } : {}),
+    };
+  }
+
+  /** Refunds held for admin to pay by bank transfer, oldest first. */
+  async listManualRefunds(status: 'pending' | 'paid' = 'pending') {
+    return this.transactionService.manualRefunds(status);
   }
 
   /**

@@ -14,7 +14,8 @@ import {
   PlatformSettings,
   PlatformSettingsDocument,
 } from '../platform/schema/platformSettings.schema';
-import { maySellInSplitMode } from '../payment/subaccount-rules';
+import { maySellInSplitMode, overDebtLimit } from '../payment/subaccount-rules';
+import { ObjectIdUtils } from '../../common/utils/objectId.utils';
 
 @Injectable()
 export class OrderValidationService {
@@ -79,13 +80,29 @@ export class OrderValidationService {
     // holding we're not allowed to do.
     const settings = await this.settingsModel
       .findOne()
-      .select('settlement_mode')
+      .select('settlement_mode split_debt_limit')
       .lean();
     if (!maySellInSplitMode(settings?.settlement_mode, business)) {
       throw new BadRequestException(
         `${name} can't take payments right now, so this item cannot be ` +
           'ordered. Remove it from your bag to continue.',
       );
+    }
+    // A split store that owes too much from refunds pauses until it pays.
+    if (settings?.settlement_mode === 'split') {
+      const Wallet = (this.businessModel as any).db?.models?.['Wallet'];
+      const wallet: any = Wallet
+        ? await Wallet.findOne(ObjectIdUtils.refMatch('business', String(businessId)))
+            .select('owed_balance owed_reserved')
+            .lean()
+        : null;
+      const owed = (Number(wallet?.owed_balance) || 0) + (Number(wallet?.owed_reserved) || 0);
+      if (overDebtLimit(settings.settlement_mode, owed, (settings as any).split_debt_limit)) {
+        throw new BadRequestException(
+          `${name} can't take orders right now, so this item cannot be ` +
+            'ordered. Remove it from your bag to continue.',
+        );
+      }
     }
   }
 
