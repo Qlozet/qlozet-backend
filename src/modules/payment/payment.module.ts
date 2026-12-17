@@ -21,6 +21,6 @@ import { BusinessModule } from '../business/business.module';
   ],
   controllers: [SubaccountsController],
   providers: [PaymentService, FlutterwaveService, NairaGatewayService, SubaccountService, SplitService, DebtRecoveryService, FloatService],
-  exports: [PaymentService, FlutterwaveService, NairaGatewayService, SubaccountService, SplitService, DebtRecoveryService],
+  exports: [PaymentService, FlutterwaveService, NairaGatewayService, SubaccountService, SplitService, DebtRecoveryService, FloatService],
 })
 export class PaymentModule {}
