@@ -451,6 +451,90 @@ export class TransactionService {
       .lean();
   }
 
+  /**
+   * The order's settled naira card charges that were split to the stores
+   * (Flutterwave or Paystack), oldest first. Refunds on these go back to the
+   * card: Qlozet never keeps shoppers' money in a wallet it pays stores from.
+   */
+  async splitChargesForOrder(orderId: string): Promise<any[]> {
+    return this.transactionModel
+      .find({
+        ...ObjectIdUtils.refMatch('order', orderId),
+        type: TransactionType.DEBIT,
+        status: TransactionStatus.SUCCESS,
+        channel: 'checkout',
+        'metadata.split.applied': true,
+      })
+      .sort({ createdAt: 1 })
+      .lean();
+  }
+
+  /**
+   * Refunds a split-paid card could not take, held for admin to pay by bank
+   * transfer. 'pending' are still to pay, oldest first; 'paid' newest first.
+   */
+  async manualRefunds(status: 'pending' | 'paid' = 'pending', limit = 100) {
+    return this.transactionModel
+      .find({
+        type: TransactionType.REFUND,
+        'metadata.refund_type': 'bank_transfer',
+        status: status === 'paid' ? TransactionStatus.SUCCESS : TransactionStatus.PENDING,
+      })
+      .sort({ createdAt: status === 'paid' ? -1 : 1 })
+      .limit(Math.min(Math.max(1, limit), 500))
+      .populate('initiator', 'first_name last_name email phone_number')
+      .lean();
+  }
+
+  /** Admin paid a held refund by bank transfer. Only a pending one changes. */
+  async markManualRefundPaid(
+    reference: string,
+    by: { id?: string; name?: string },
+    note?: string,
+  ) {
+    const updated = await this.transactionModel.findOneAndUpdate(
+      {
+        reference,
+        type: TransactionType.REFUND,
+        'metadata.refund_type': 'bank_transfer',
+        status: TransactionStatus.PENDING,
+      },
+      {
+        $set: {
+          status: TransactionStatus.SUCCESS,
+          'metadata.paid_by_transfer': {
+            at: new Date().toISOString(),
+            by_id: by.id ?? null,
+            by_name: by.name ?? null,
+            note: note ?? null,
+          },
+        },
+      },
+      { new: true },
+    );
+    if (!updated) {
+      throw new NotFoundException('No refund waiting for a bank transfer has this reference.');
+    }
+    return updated;
+  }
+
+  /** Kobo already refunded to the card from one naira charge (sent or settled). */
+  async nairaRefundedKobo(chargeReference: string): Promise<number> {
+    const rows = await this.transactionModel
+      .find({
+        type: TransactionType.REFUND,
+        status: { $in: [TransactionStatus.SUCCESS, TransactionStatus.PENDING] },
+        'metadata.refund_type': 'naira_card',
+        'metadata.original_transaction': chargeReference,
+      })
+      .select('metadata.refund_amount_kobo')
+      .lean();
+    return rows.reduce(
+      (sum, r: any) => sum + (Number(r.metadata?.refund_amount_kobo) || 0),
+      0,
+    );
+  }
+
   /** Minor units already refunded to the card from one Stripe charge. */
   async stripeRefundedMinor(chargeReference: string): Promise<number> {
     const rows = await this.transactionModel
@@ -470,10 +554,15 @@ export class TransactionService {
 
   /** Whether the customer has already been credited back anything on this order. */
   async hasSuccessfulRefund(orderId: string | Types.ObjectId): Promise<boolean> {
+    // A refund held for a bank transfer counts: it is owed to the customer
+    // already, and refunding again would pay them twice.
     const found = await this.transactionModel.exists({
       ...ObjectIdUtils.refMatch('order', String(orderId)),
       type: TransactionType.REFUND,
-      status: TransactionStatus.SUCCESS,
+      $or: [
+        { status: TransactionStatus.SUCCESS },
+        { status: TransactionStatus.PENDING, 'metadata.refund_type': 'bank_transfer' },
+      ],
     });
     return !!found;
   }

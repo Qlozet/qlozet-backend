@@ -319,6 +319,12 @@ export class PlatformSettings extends Document {
   // and a store without one can't be sold from. Switch on once checkout splits.
   @Prop({ type: String, enum: ['wallet', 'split'], default: 'wallet' })
   settlement_mode: 'wallet' | 'split';
+
+  // Split mode: a store that owes Qlozet more than this (naira, from refunds
+  // its next payments haven't covered yet) can't be sold from until it pays.
+  // 0 turns the limit off.
+  @Prop({ type: Number, default: 50000 })
+  split_debt_limit: number;
 }
 
 export type PlatformSettingsDocument = PlatformSettings & Document;

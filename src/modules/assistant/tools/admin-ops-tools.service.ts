@@ -23,6 +23,7 @@ const QUEUE_GATES: Record<string, string> = {
   disputes: 'get_support_overview',
   returns: 'get_orders_overview',
   payouts_due: 'get_payout_liabilities',
+  refunds_to_transfer: 'get_payout_liabilities',
 };
 
 const OPEN_ORDER_STATUSES = ['in_review', 'processing', 'in_transit'];
@@ -60,7 +61,7 @@ export class AdminOpsToolsService {
       {
         name: 'get_work_queue',
         description:
-          'What is waiting on the admin team right now, as LISTS oldest-first (not counts): products pending review, vendor applications, unassigned or unanswered tickets, disputes awaiting a decision, returns stuck on the vendor or awaiting refund, payouts due. Sections outside your role are omitted. A snapshot - no period. Start here for "what needs attention".',
+          'What is waiting on the admin team right now, as LISTS oldest-first (not counts): products pending review, vendor applications, unassigned or unanswered tickets, disputes awaiting a decision, returns stuck on the vendor or awaiting refund, payouts due, refunds waiting to be paid by bank transfer. Sections outside your role are omitted. A snapshot - no period. Start here for "what needs attention".',
         input_schema: { type: 'object', properties: { limit: { type: 'number', description: 'Max items per section (default 10, max 25).' } } },
       },
       {
@@ -326,6 +327,19 @@ export class AdminOpsToolsService {
         items: due.map((d: any) => ({ business_id: String(d._id), vendor: names.get(String(d._id)) ?? null, amount: Math.round(d.amount * 100) / 100, earnings: d.items, overdue_days: this.daysSince(d.oldest, now) })),
       };
     } else omitted.push('payouts_due');
+
+    // Split payments: refunds a card couldn't take, waiting for a bank transfer.
+    if (can('refunds_to_transfer')) {
+      const filter = { type: 'refund', status: 'pending', 'metadata.refund_type': 'bank_transfer' };
+      const [count, rows] = await Promise.all([
+        this.transactionModel.countDocuments(filter),
+        this.transactionModel.find(filter).sort({ createdAt: 1 }).limit(limit).select('reference amount createdAt metadata.order_reference metadata.reason metadata.card_refund_failed').lean(),
+      ]);
+      sections.refunds_to_transfer = {
+        count,
+        items: (rows as any[]).map((r) => ({ reference: r.reference, order: r.metadata?.order_reference ?? null, amount: r.amount, reason: r.metadata?.reason ?? null, why: r.metadata?.card_refund_failed ?? null, waiting_days: this.daysSince(r.createdAt, now) })),
+      };
+    } else omitted.push('refunds_to_transfer');
 
     return { snapshot: now.toISOString(), currency: 'NGN', sections, ...(omitted.length ? { omitted_for_role: omitted } : {}) };
   }

@@ -73,7 +73,7 @@ const build = (order: any, opts: { percent?: number; paid?: number; channel?: st
     },
     walletsService: {
       // Naira orders: not a dollar card payment, so the wallet refunds.
-      refundToStripeCard: jest.fn().mockResolvedValue(null),
+      refundToCard: jest.fn().mockResolvedValue(null),
       getOrCreateWallet: jest.fn().mockResolvedValue({ _id: new Types.ObjectId() }),
       creditWallet: jest.fn((id, amount) => {
         credits.push(amount);

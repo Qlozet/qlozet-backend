@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { StripeProvider } from '../payment-providers/stripe.provider';
 import { buildPurchaseEvents } from '../recommendations/events/purchase-events.util';
 import { TransactionService } from '../transactions/transactions.service';
@@ -25,6 +25,7 @@ import { FUNDING_FLAG_SINCE, isWalletTopUp } from './topup-funding-flag';
 import { PaymentService } from '../payment/payment.service';
 import { NairaGatewayService } from '../payment/naira-gateway.service';
 import { SplitService } from '../payment/split.service';
+import { DebtRecoveryService } from '../payment/debt-recovery.service';
 import { VendorRecipientsService } from '../notifications/vendor-recipients.service';
 import { VendorRole } from '../ums/schemas/role.schema';
 import { notifyQuoteAccepted } from '../bespoke/quote-accepted-notice';
@@ -74,6 +75,7 @@ export class WebhookService {
     @InjectModel('FabricReservation')
     private fabricReservationModel: Model<any>,
     @InjectModel('FabricClaim') private fabricClaimModel: Model<any>,
+    @Optional() private readonly debts?: DebtRecoveryService,
   ) {}
 
   /**
@@ -460,12 +462,17 @@ export class WebhookService {
       const description = `Refund for cancelled order ${order.reference}: payment settled after cancellation`;
       // A dollar (Stripe) payment goes back to the card; only what the card
       // could not take lands in the wallet.
-      const card = await this.walletsService.refundToStripeCard({
+      const card = await this.walletsService.refundToCard({
         order,
         amount,
         reason: 'paid_after_cancel',
         description,
+        chargeReference: transaction.reference,
       });
+      // A split charge already paid the stores their shares, but a cancelled
+      // order earns them nothing: what they got is owed back, and the next
+      // split recovers it.
+      await this.chargeBackSplitShares(order, transaction);
       const toWallet = card ? card.remaining : amount;
       if (toWallet > 0) {
         const wallet = await this.walletsService.getOrCreateWallet({ customer: customerId });
@@ -521,12 +528,44 @@ export class WebhookService {
     }
   }
 
+  /** Book each store's share of a refunded split charge as money it owes. Never throws. */
+  private async chargeBackSplitShares(order: any, transaction: TransactionDocument) {
+    const split = (transaction.metadata as any)?.split;
+    if (!split?.applied || !Array.isArray(split.shares)) return;
+    for (const share of split.shares) {
+      const naira = Math.round(Number(share?.amount_kobo) || 0) / 100;
+      if (!share?.business || !(naira > 0)) continue;
+      await this.walletsService
+        .reconcileBusinessWallet(String(share.business), { balance: -naira }, {
+          order: order._id,
+          description: `Payment for cancelled order ${order.reference} returned to the customer`,
+          metadata: { order_reference: order.reference, reason: 'paid_after_cancel', split_share: true },
+        })
+        .catch((err: any) =>
+          this.logger.error(
+            `[Finalize] Could not book ₦${naira} owed by store ${share.business} on ${order.reference}: ${err?.message}`,
+          ),
+        );
+    }
+  }
+
   async finalizeCheckoutOrder(transaction: TransactionDocument): Promise<void> {
     if (transaction.channel !== 'checkout' || transaction.order == null) return;
 
     const orderId = transaction.order._id;
     const order = await this.orderModel.findById(orderId).lean();
     if (!order) return;
+
+    // Paid by card split to the stores: its refunds go back to the card.
+    if ((transaction.metadata as any)?.split?.applied && !(order as any).split_paid) {
+      await this.orderModel.updateOne({ _id: orderId }, { $set: { split_paid: true } });
+      (order as any).split_paid = true;
+    }
+    // Debt set aside from the stores' shares at checkout is now paid (or
+    // given back if the provider didn't split).
+    if ((transaction.metadata as any)?.split) {
+      await this.debts?.onPaid(transaction.reference);
+    }
 
     // The second half of a bespoke deposit order: settle the balance only.
     // Everything else (acceptance, stock, the deposit's earnings) already ran

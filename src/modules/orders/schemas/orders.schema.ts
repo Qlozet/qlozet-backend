@@ -687,6 +687,11 @@ export class Order {
   @Prop({ type: String, enum: ['ng', 'us'], default: 'ng' })
   entity?: 'ng' | 'us'; // which settlement entity the money landed in
 
+  // The card payment was split to the stores' subaccounts at checkout, so
+  // refunds go back to the card (WalletsService.refundToCard), not the wallet.
+  @Prop({ type: Boolean, default: false })
+  split_paid?: boolean;
+
   @Prop({
     type: {
       body_type: { type: String },

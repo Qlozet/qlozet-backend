@@ -50,6 +50,44 @@ export class PaymentService {
     return { Authorization: `Bearer ${PAYSTACK_SECRET}` };
   }
 
+  /**
+   * Refund (part of) one Paystack charge back to the card. `reference` is the
+   * charge's own reference; `amountKobo` is what to send back.
+   */
+  async refundPaystackCharge(reference: string, amountKobo: number) {
+    const kobo = Math.round(amountKobo);
+    if (!(kobo > 0)) throw new BadRequestException('Refund amount must be positive.');
+    try {
+      const res: any = await firstValueFrom(
+        this.httpService.post(
+          'https://api.paystack.co/refund',
+          { transaction: reference, amount: kobo },
+          { headers: this.getPaystackHeaders(), timeout: 15000 },
+        ),
+      );
+      if (!res?.data?.status) {
+        throw new BadRequestException(res?.data?.message || 'Paystack refund failed');
+      }
+      return res.data.data;
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || err?.message || 'Paystack refund failed';
+      throw new BadRequestException(msg);
+    }
+  }
+
+  /** Qlozet's naira balance on Paystack (what refunds are paid from). */
+  async paystackNairaBalance(): Promise<number> {
+    const res: any = await firstValueFrom(
+      this.httpService.get('https://api.paystack.co/balance', {
+        headers: this.getPaystackHeaders(),
+        timeout: 15000,
+      }),
+    );
+    const rows: any[] = res?.data?.data ?? [];
+    const ngn = rows.find((r) => String(r?.currency).toUpperCase() === 'NGN');
+    return (Number(ngn?.balance) || 0) / 100;
+  }
+
   async initializePaystackPayment(
     txReference: string,
     email: string,
