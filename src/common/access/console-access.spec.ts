@@ -45,6 +45,11 @@ describe('resolveConsoleCell', () => {
     expect(cell('GET', '/api/transactions/vendor')).toEqual({ resource: 'payments', action: 'view' });
   });
 
+  it('setting up store payment accounts is editing payments', () => {
+    expect(cell('POST', '/api/admin/payments/subaccounts/sync')).toEqual({ resource: 'payments', action: 'edit' });
+    expect(cell('POST', '/api/admin/payments/subaccounts/abc/sync')).toEqual({ resource: 'payments', action: 'edit' });
+  });
+
   it('maps the console-only user routes to admin management', () => {
     expect(cell('GET', '/api/users/admins')).toEqual({ resource: 'admin-management', action: 'view' });
     expect(cell('POST', '/api/users/admins')).toEqual({ resource: 'admin-management', action: 'create' });

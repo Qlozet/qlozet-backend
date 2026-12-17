@@ -492,7 +492,7 @@ export class WalletsService {
     const business: any = await this.businessModel
       .findById(bid)
       .select(
-        'business_name payout_rail payout_bank_name payout_account_name payout_account_number transfer_recipient_code',
+        'business_name payout_rail payout_bank_name payout_account_name payout_account_number transfer_recipient_code split_ready split_backup_ready subaccount_error subaccount_attempted_at',
       )
       .lean();
     if (!business) throw new NotFoundException('Vendor not found');
@@ -609,6 +609,13 @@ export class WalletsService {
         bank_name: business.payout_bank_name ?? null,
         account_name: business.payout_account_name ?? null,
         account_number: accountNumber ? `******${accountNumber.slice(-4)}` : null,
+        // Split payments: can each provider pay this store directly?
+        split: {
+          flutterwave: business.split_ready === true,
+          paystack: business.split_backup_ready === true,
+          problem: business.subaccount_error ?? null,
+          checked_at: business.subaccount_attempted_at ?? null,
+        },
       },
     };
   }

@@ -74,6 +74,14 @@ export const ACTIVITY_CATALOGUE: Record<string, ActivitySpec> = {
     target: 'store',
     keep: ['decision', 'message', 'manual_note'],
   },
+  'SubaccountsController.syncPending': {
+    label: 'Set up payment accounts for stores',
+  },
+  'SubaccountsController.syncOne': {
+    label: "Set up a store's payment accounts",
+    target: 'store',
+    param: 'businessId',
+  },
   'PlatformController.updateBusiness': {
     label: 'Edited store details',
     target: 'store',

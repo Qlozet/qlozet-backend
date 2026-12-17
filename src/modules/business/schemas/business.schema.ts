@@ -510,6 +510,46 @@ export class Business extends Document {
 
   @Prop({ type: String, default: null })
   payout_account_name?: string;
+
+  // ── Split payments (docs/split-payments-plan.md) ──
+  // The store's subaccounts: at checkout the provider sends the store's share
+  // straight to this bank, so Qlozet never holds it. Kept in step with the
+  // payout account above by SubaccountService.
+
+  // Flutterwave (main provider): `subaccount_id` ("RS_...") goes in charges;
+  // the numeric id is what update/delete take.
+  @Prop({ type: String, default: null })
+  flutterwave_subaccount_id?: string;
+
+  @Prop({ type: Number, default: null })
+  flutterwave_subaccount_ref?: number;
+
+  // Paystack (backup provider): "ACCT_...".
+  @Prop({ type: String, default: null })
+  paystack_subaccount_code?: string;
+
+  // The bank + account each subaccount was made for ("<bank code>:<number>"),
+  // so a changed payout account is noticed and both are moved to it.
+  @Prop({ type: String, default: null })
+  flutterwave_subaccount_for?: string;
+
+  @Prop({ type: String, default: null })
+  paystack_subaccount_for?: string;
+
+  // Can take split payments (Flutterwave subaccount matches the payout account).
+  @Prop({ type: Boolean, default: false })
+  split_ready?: boolean;
+
+  // Also has a matching Paystack subaccount, so Paystack can take over.
+  @Prop({ type: Boolean, default: false })
+  split_backup_ready?: boolean;
+
+  // Last setup problem, for admins; cleared once both providers are set.
+  @Prop({ type: String, default: null })
+  subaccount_error?: string;
+
+  @Prop({ type: Date, default: null })
+  subaccount_attempted_at?: Date;
   @Prop()
   createdAt?: Date;
 

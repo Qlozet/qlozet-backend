@@ -312,6 +312,13 @@ export class PlatformSettings extends Document {
   // not enough Paystack balance because customers paid through Flutterwave).
   @Prop({ type: Boolean, default: false })
   flutterwave_payouts_enabled: boolean;
+
+  // How stores get their money (docs/split-payments-plan.md).
+  // 'wallet': Qlozet collects and pays stores later (the old way).
+  // 'split': each payment sends the store's share straight to its subaccount,
+  // and a store without one can't be sold from. Switch on once checkout splits.
+  @Prop({ type: String, enum: ['wallet', 'split'], default: 'wallet' })
+  settlement_mode: 'wallet' | 'split';
 }
 
 export type PlatformSettingsDocument = PlatformSettings & Document;

@@ -71,6 +71,7 @@ Grouped by concern. "Used by" is where the value is actually read at runtime.
 
 | Field | Type | Default | Used by | Notes |
 |---|---|---|---|---|
+| `settlement_mode` | `wallet \| split` | `wallet` | `orders/orders.validation.ts` | `split`: each payment sends the store's share straight to its subaccount; stores without a Flutterwave subaccount (`split_ready`) can't be sold from. See `docs/split-payments-plan.md` |
 | `payout_cycle` | `weekly \| bi-weekly \| monthly` | `weekly` | — | **No runtime consumer** — informational only today |
 | `minimum_payout` | number (₦) | `2000` | `wallets.service.ts` | Minimum balance before a payout can run |
 | `payout_delay_days` | number (days) | `3` | `platform.service.compute()` | Days after completion before earnings become payout-eligible |

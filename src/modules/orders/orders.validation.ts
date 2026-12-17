@@ -10,6 +10,11 @@ import {
 import { ProductKind, ClothingType } from './schemas/orders.interfaces';
 import { ProcessedOrderItemDto } from './dto/order-item.dto';
 import { resolveFabricPurchase } from '../products/fabric-pieces';
+import {
+  PlatformSettings,
+  PlatformSettingsDocument,
+} from '../platform/schema/platformSettings.schema';
+import { maySellInSplitMode } from '../payment/subaccount-rules';
 
 @Injectable()
 export class OrderValidationService {
@@ -18,6 +23,8 @@ export class OrderValidationService {
     private readonly productModel: Model<ProductDocument>,
     @InjectModel(Business.name)
     private readonly businessModel: Model<BusinessDocument>,
+    @InjectModel(PlatformSettings.name)
+    private readonly settingsModel: Model<PlatformSettingsDocument>,
   ) {}
 
   /**
@@ -40,7 +47,7 @@ export class OrderValidationService {
 
     const business = await this.businessModel
       .findById(businessId)
-      .select('business_name status is_active')
+      .select('business_name status is_active split_ready')
       .lean();
 
     if (!business) {
@@ -64,6 +71,20 @@ export class OrderValidationService {
       throw new BadRequestException(
         `${name} has not completed verification yet, so this item cannot ` +
           'be ordered. Remove it from your bag to continue.',
+      );
+    }
+
+    // Split payments send the store's share straight to its own bank. With
+    // no subaccount, that share would have to sit with Qlozet, which is the
+    // holding we're not allowed to do.
+    const settings = await this.settingsModel
+      .findOne()
+      .select('settlement_mode')
+      .lean();
+    if (!maySellInSplitMode(settings?.settlement_mode, business)) {
+      throw new BadRequestException(
+        `${name} can't take payments right now, so this item cannot be ` +
+          'ordered. Remove it from your bag to continue.',
       );
     }
   }

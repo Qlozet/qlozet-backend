@@ -26,6 +26,7 @@ import {
   TransactionType,
 } from '../transactions/schema/transaction.schema';
 import { PlatformService } from '../platform/platform.service';
+import { SubaccountService } from './subaccounts.service';
 
 @Injectable()
 export class PaymentService {
@@ -38,6 +39,7 @@ export class PaymentService {
     private readonly platformService: PlatformService,
     @InjectModel(Business.name)
     private readonly businessModel: Model<BusinessDocument>,
+    private readonly subaccounts: SubaccountService,
   ) {}
 
   private getPaystackHeaders() {
@@ -297,6 +299,15 @@ export class PaymentService {
       details.account_number ?? dto.account_number;
     vendor.payout_account_name = details.account_name ?? dto.name;
     await vendor.save();
+
+    // Split payments send each sale's share straight to this account, so the
+    // store's Flutterwave and Paystack subaccounts move with it. Linking the
+    // bank still succeeds if a provider is down; the hourly retry finishes it.
+    await this.subaccounts
+      .syncForBusiness(businessId)
+      .catch((err) =>
+        this.logger.warn(`Subaccount setup for store ${businessId} failed: ${err?.message}`),
+      );
 
     return {
       message: 'Payout account linked successfully',

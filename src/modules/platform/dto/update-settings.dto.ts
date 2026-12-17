@@ -658,4 +658,14 @@ export class UpdatePlatformSettingsDto {
   @IsOptional()
   @IsBoolean()
   flutterwave_payouts_enabled?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      "How stores get paid: 'wallet' (Qlozet collects, pays later) or 'split' (each payment sends the store's share to its own subaccount; stores without one can't be sold from)",
+    enum: ['wallet', 'split'],
+    example: 'wallet',
+  })
+  @IsOptional()
+  @IsIn(['wallet', 'split'])
+  settlement_mode?: 'wallet' | 'split';
 }
