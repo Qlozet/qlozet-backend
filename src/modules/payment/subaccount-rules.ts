@@ -52,3 +52,19 @@ export function maySellInSplitMode(
   if (settlementMode !== 'split') return true;
   return business?.split_ready === true;
 }
+
+/**
+ * Split mode: whether a store owes too much to be sold from. Debt is what
+ * refunds left it owing plus what a checkout has set aside to recover.
+ * A limit of 0 (or unset in wallet mode) never blocks.
+ */
+export function overDebtLimit(
+  settlementMode: string | null | undefined,
+  owed: number,
+  limit: number | null | undefined,
+): boolean {
+  if (settlementMode !== 'split') return false;
+  const cap = Number(limit ?? 50000);
+  if (!(cap > 0)) return false;
+  return owed > cap;
+}

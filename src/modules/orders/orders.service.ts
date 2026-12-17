@@ -3239,7 +3239,7 @@ export class OrderService {
       const description = `${fee ? 'Refund' : 'Full refund'} for cancelled order ${order.reference}${refundNote}`;
       const card =
         refundAmount > 0
-          ? await this.walletsService.refundToStripeCard({
+          ? await this.walletsService.refundToCard({
               order,
               amount: refundAmount,
               reason: 'order_cancelled',
@@ -5299,7 +5299,7 @@ export class OrderService {
       try {
         // A dollar (Stripe) payment goes back to the card; it writes its own
         // REFUND row. Only what the card could not take lands in the wallet.
-        const card = await this.walletsService.refundToStripeCard({
+        const card = await this.walletsService.refundToCard({
           order,
           amount: refundAmount,
           reason,

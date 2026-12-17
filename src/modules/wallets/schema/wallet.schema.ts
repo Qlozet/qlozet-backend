@@ -25,6 +25,12 @@ export class Wallet {
   @Prop({ type: Number, default: 0 })
   owed_balance: number;
 
+  // Part of what the store owed, set aside from a card payment that is still
+  // being paid (split payments take it from the store's share). Given back to
+  // owed_balance if that payment fails; gone once it succeeds.
+  @Prop({ type: Number, default: 0 })
+  owed_reserved: number;
+
   @Prop({ required: true, default: 'NGN' })
   currency: string;
 

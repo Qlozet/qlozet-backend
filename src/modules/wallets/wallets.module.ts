@@ -11,6 +11,7 @@ import { BusinessEarning, BusinessEarningSchema } from '../business/schemas/busi
 import { JwtService } from '@nestjs/jwt';
 import { TokenService } from './token.service';
 import { TokenController } from './token.controller';
+import { ManualRefundsController } from './manual-refunds.controller';
 import { AiUsage, AiUsageSchema } from './ai-usage.schema';
 import { AiUsageService } from './ai-usage.service';
 
@@ -40,7 +41,7 @@ import { PaymentProvidersModule } from '../payment-providers/payment-providers.m
     PaymentProvidersModule, // provides StripeProvider (dollar refunds go back to the card)
     forwardRef(() => PlatformModule),      // forwardRef: avoids circular dep WalletsModule ↔ PlatformModule ↔ OrdersModule
   ],
-  controllers: [WalletsController, TokenController],
+  controllers: [WalletsController, TokenController, ManualRefundsController],
   providers: [
     WalletsService,
     JwtService,

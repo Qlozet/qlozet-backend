@@ -2,12 +2,15 @@
  * How a refund reads to the customer. An order paid by card through Stripe
  * (a dollar payment) is refunded to that card, in the currency they paid,
  * at the rate locked at checkout (see WalletsService.refundToStripeCard);
- * everything else goes to the naira wallet. Refund amounts are worked out
+ * a naira card payment split to the stores goes back to that card in naira
+ * (split_paid); everything else goes to the naira wallet. Refund amounts are worked out
  * in naira, so messages convert them here.
  */
 
 export interface RefundOrderLike {
   processor?: string | null;
+  /** Paid by naira card split to the stores: refunds go back to that card, in naira. */
+  split_paid?: boolean | null;
   fx_rate?: number | null;
   presentment_currency?: string | null;
 }
@@ -31,5 +34,5 @@ export function refundAmountText(order: RefundOrderLike | null | undefined, nair
 
 /** Where it went: "your wallet" or "the card you paid with". */
 export function refundDestination(order: RefundOrderLike | null | undefined): string {
-  return refundsToCard(order) ? 'the card you paid with' : 'your wallet';
+  return refundsToCard(order) || !!order?.split_paid ? 'the card you paid with' : 'your wallet';
 }

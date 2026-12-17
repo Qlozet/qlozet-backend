@@ -158,6 +158,15 @@ export class FlutterwaveService {
     return res.data.data;
   }
 
+  /** Qlozet's naira balance on Flutterwave (what refunds are paid from). */
+  async nairaBalance(): Promise<{ available: number; ledger: number }> {
+    const res: any = await firstValueFrom(
+      this.http.get(`${FLW_BASE}/balances/NGN`, { headers: this.headers(), timeout: 15000 }),
+    );
+    const d = res?.data?.data ?? {};
+    return { available: Number(d.available_balance) || 0, ledger: Number(d.ledger_balance) || 0 };
+  }
+
   /** Nigerian banks as Flutterwave knows them (cached for a day). */
   async listBanks(): Promise<{ code: string; name: string }[]> {
     if (this.banksCache && Date.now() - this.banksCache.at < BANKS_TTL_MS) {

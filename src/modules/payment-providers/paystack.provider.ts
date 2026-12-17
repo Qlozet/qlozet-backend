@@ -69,11 +69,9 @@ export class PaystackProvider implements PaymentProvider, PayoutProvider {
     reference: string,
     amountMinor: number,
   ): Promise<RefundResult> {
-    // partialRefundPaystack takes ₦ major units.
-    const raw = await this.transactionService.partialRefundPaystack(
-      reference,
-      amountMinor / 100,
-    );
+    // `reference` is the charge's own reference, so refund that charge
+    // (partialRefundPaystack looks charges up by order id instead).
+    const raw = await this.paymentService.refundPaystackCharge(reference, amountMinor);
     return { reference, processor: this.processor, ok: true, raw };
   }
 
