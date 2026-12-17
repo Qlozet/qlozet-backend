@@ -2769,26 +2769,129 @@ export class BusinessService {
     const item = (order?.items ?? []).find(
       (i: any) => String(i.business) === tailor,
     );
-    await this.businessEarningsModel.create({
-      business: new Types.ObjectId(tailor),
-      order: orderId,
-      item: item?._id,
-      amount: gross,
-      commission,
-      net_amount: net,
-      released: false,
-      release_date: settlementDate(),
-      milestone: 'balance',
-    });
-    await this.walletModel.findOneAndUpdate(
-      { business: new Types.ObjectId(tailor) },
-      { $inc: { pending_balance: net } },
-      { upsert: true },
-    );
+    const split = await this.appliedSplitFor(orderId, true);
+    if (split) {
+      await this.writeSplitEarning(split, {
+        business: new Types.ObjectId(tailor),
+        order: orderId,
+        item: item?._id,
+        gross,
+        commission,
+        net,
+        milestone: 'balance',
+      });
+    } else {
+      await this.businessEarningsModel.create({
+        business: new Types.ObjectId(tailor),
+        order: orderId,
+        item: item?._id,
+        amount: gross,
+        commission,
+        net_amount: net,
+        released: false,
+        release_date: settlementDate(),
+        milestone: 'balance',
+      });
+      await this.walletModel.findOneAndUpdate(
+        { business: new Types.ObjectId(tailor) },
+        { $inc: { pending_balance: net } },
+        { upsert: true },
+      );
+    }
     await this.orderModel.updateOne(
       { _id: orderId },
       { $inc: { vendor_earnings: net, platform_commission: commission } },
     );
+  }
+
+  /**
+   * The split a paid order's payment carried, if the provider applied it:
+   * what each store had held back (the part the split couldn't carry), by
+   * store id. Null when the payment wasn't split (split mode off, wallet
+   * payment, or the provider didn't apply it): then earnings go through the
+   * wallet as before, so the store is always paid one way or the other.
+   */
+  private async appliedSplitFor(
+    orderId: Types.ObjectId | string,
+    bespokeBalance: boolean,
+  ): Promise<Map<string, number> | null> {
+    const ids = [String(orderId)];
+    if (Types.ObjectId.isValid(String(orderId))) ids.push(new Types.ObjectId(String(orderId)) as any);
+    const tx: any = await this.transactionModel
+      .findOne({
+        order: { $in: ids },
+        status: TransactionStatus.SUCCESS,
+        'metadata.split.applied': true,
+        'metadata.bespoke_balance': bespokeBalance ? true : { $ne: true },
+      })
+      .select('metadata.split')
+      .lean();
+    const shares: any[] = tx?.metadata?.split?.shares ?? [];
+    if (!tx || !shares.length) return null;
+    // Each store's held-back amount, used up row by row as earnings are written.
+    return new Map(shares.map((s) => [String(s.business), Number(s.held_back) || 0]));
+  }
+
+  /**
+   * One earning paid by a split payment: released at once (the money is
+   * already on its way to the store's bank) and never added to the wallet.
+   * If part of the store's share was held back, that part becomes a normal
+   * wallet earning, released the same day by the release cron, so the store
+   * still gets every naira of its net.
+   */
+  private async writeSplitEarning(
+    heldBack: Map<string, number>,
+    row: {
+      business: any;
+      order: any;
+      item: any;
+      gross: number;
+      commission: number;
+      net: number;
+      milestone: string;
+    },
+  ) {
+    const now = new Date();
+    const key = String(row.business?._id ?? row.business);
+    const left = heldBack.get(key) ?? 0;
+    const held = Math.min(left, Math.max(0, row.net));
+    heldBack.set(key, left - held);
+    const f = row.net > 0 ? held / row.net : 0;
+
+    if (row.net - held > 0 || held === 0) {
+      await this.businessEarningsModel.create({
+        business: row.business,
+        order: row.order,
+        item: row.item,
+        amount: row.gross * (1 - f),
+        commission: row.commission * (1 - f),
+        net_amount: row.net - held,
+        released: true,
+        released_at: now,
+        release_date: now,
+        milestone: row.milestone,
+        settlement: 'split',
+      });
+    }
+    if (held > 0) {
+      await this.businessEarningsModel.create({
+        business: row.business,
+        order: row.order,
+        item: row.item,
+        amount: row.gross * f,
+        commission: row.commission * f,
+        net_amount: held,
+        released: false,
+        release_date: now,
+        milestone: row.milestone,
+        settlement: 'wallet',
+      });
+      await this.walletModel.findOneAndUpdate(
+        { business: row.business },
+        { $inc: { pending_balance: held } },
+        { upsert: true },
+      );
+    }
   }
 
   async recordBusinessEarnings(orderId: Types.ObjectId) {
@@ -2843,6 +2946,10 @@ export class BusinessService {
     let totalOrderNet = 0;
     let totalOrderCommission = 0;
 
+    // Split payments: if the provider sent each store its share, the
+    // earnings are written down as already paid (see writeSplitEarning).
+    const split = await this.appliedSplitFor(order._id, false);
+
     for (const item of order.items) {
       const businessId = item.business;
       this.logger.log(`Processing item for business: ${businessId}`);
@@ -2875,7 +2982,19 @@ export class BusinessService {
         (item as any).clothing_type === 'customize';
       const upfrontPercent = (platformSettings as any)?.tailored_order_upfront_percent ?? 0;
 
-      if (isCustom && upfrontPercent > 0) {
+      if (split) {
+        if (gross > 0) {
+          await this.writeSplitEarning(split, {
+            business: businessId,
+            order: order._id,
+            item: (item as any)._id,
+            gross,
+            commission,
+            net,
+            milestone: 'completion',
+          });
+        }
+      } else if (isCustom && upfrontPercent > 0) {
         // Split earnings: upfront (released on vendor confirm) + completion (released after delivery)
         const upfrontNet = net * (upfrontPercent / 100);
         const completionNet = net - upfrontNet;
@@ -2922,12 +3041,15 @@ export class BusinessService {
         });
       }
 
-      // Increment pending_balance on the vendor's wallet
-      await this.walletModel.findOneAndUpdate(
-        { business: businessId },
-        { $inc: { pending_balance: net } },
-        { upsert: true },
-      );
+      // Increment pending_balance on the vendor's wallet (a split payment
+      // already paid the store, apart from any held-back part).
+      if (!split) {
+        await this.walletModel.findOneAndUpdate(
+          { business: businessId },
+          { $inc: { pending_balance: net } },
+          { upsert: true },
+        );
+      }
 
       this.logger.log(`Business earnings recorded for business ${businessId} (pending_balance +₦${net})`);
 
@@ -2956,24 +3078,36 @@ export class BusinessService {
                 ? Math.min(commissionFlat, externalFabric)
                 : externalFabric * (commissionPercent / 100);
             const fabricNet = externalFabric - fabricCommission;
-            await this.businessEarningsModel.create({
-              business: fabricVendorId,
-              order: order._id,
-              // Linked to the TAILOR's item that applied this fabric, so
-              // rejecting that item reverses the fabric vendor's earning too.
-              item: (item as any)._id,
-              amount: externalFabric,
-              commission: fabricCommission,
-              net_amount: fabricNet,
-              released: false,
-              release_date: releaseDate,
-              milestone: 'completion',
-            });
-            await this.walletModel.findOneAndUpdate(
-              { business: fabricVendorId },
-              { $inc: { pending_balance: fabricNet } },
-              { upsert: true },
-            );
+            if (split) {
+              await this.writeSplitEarning(split, {
+                business: fabricVendorId,
+                order: order._id,
+                item: (item as any)._id,
+                gross: externalFabric,
+                commission: fabricCommission,
+                net: fabricNet,
+                milestone: 'completion',
+              });
+            } else {
+              await this.businessEarningsModel.create({
+                business: fabricVendorId,
+                order: order._id,
+                // Linked to the TAILOR's item that applied this fabric, so
+                // rejecting that item reverses the fabric vendor's earning too.
+                item: (item as any)._id,
+                amount: externalFabric,
+                commission: fabricCommission,
+                net_amount: fabricNet,
+                released: false,
+                release_date: releaseDate,
+                milestone: 'completion',
+              });
+              await this.walletModel.findOneAndUpdate(
+                { business: fabricVendorId },
+                { $inc: { pending_balance: fabricNet } },
+                { upsert: true },
+              );
+            }
             totalOrderNet += fabricNet;
             totalOrderCommission += fabricCommission;
             this.logger.log(
