@@ -1,4 +1,4 @@
-import { orderGenerationImages } from './generation-images';
+import { orderGenerationImages, singlePieceNote } from './generation-images';
 
 const REF = 'https://res.cloudinary.com/x/outfits/ref.jpg';
 const FABRIC = 'https://res.cloudinary.com/x/products/fabric.webp';
@@ -59,5 +59,30 @@ describe('generation images', () => {
       expect(r.note).toMatch(/^The image is the TROUSERS's fabric/);
       expect(r.note).toContain('Do not use it for the top');
     });
+  });
+});
+
+describe('singlePieceNote', () => {
+  it('trousers from an outfit picture: only the trousers, no top', () => {
+    const n = singlePieceNote('trousers', true);
+    expect(n).toContain('Show ONLY the pair of trousers');
+    expect(n).toContain('no top');
+    expect(n).toContain('take only the pair of trousers from it');
+  });
+
+  it('without a style picture it still asks for the one piece', () => {
+    const n = singlePieceNote('skirt', false);
+    expect(n).toContain('Show ONLY the skirt');
+    expect(n).not.toContain('style reference');
+  });
+
+  it('a top leaves out the bottoms', () => {
+    expect(singlePieceNote('top', true)).toContain('no trousers, skirt');
+  });
+
+  it('multi-piece outfits are left alone', () => {
+    for (const g of ['two_piece_set', 'suit', 'kaftan_with_trousers', 'agbada_three_piece', 'full_body', '', undefined]) {
+      expect(singlePieceNote(g as any, true)).toBe('');
+    }
   });
 });

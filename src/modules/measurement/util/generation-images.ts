@@ -86,3 +86,31 @@ export function orderGenerationImages(params: {
   }
   return { urls, roles, note: parts.join(' ') };
 }
+
+/**
+ * Garments that are one piece on their own. A style picture usually shows a
+ * whole outfit (a top with the trousers, shoes), and "copy the garment's
+ * shape" made the generator copy all of it, so ask for this piece only.
+ * Sets, suits, kaftans and agbada are several pieces and get nothing here.
+ */
+const SINGLE_PIECES: Record<string, { noun: string; leaveOut: string }> = {
+  trousers: { noun: 'pair of trousers', leaveOut: 'no top, shirt, jacket, belt or shoes' },
+  pants: { noun: 'pair of trousers', leaveOut: 'no top, shirt, jacket, belt or shoes' },
+  skirt: { noun: 'skirt', leaveOut: 'no top, blouse, jacket or shoes' },
+  top: { noun: 'top', leaveOut: 'no trousers, skirt, shorts or shoes' },
+  shirt: { noun: 'shirt', leaveOut: 'no trousers, skirt, shorts or shoes' },
+  male_shirt: { noun: 'shirt', leaveOut: 'no trousers, shorts or shoes' },
+  female_shirt: { noun: 'shirt', leaveOut: 'no trousers, skirt, shorts or shoes' },
+  dress: { noun: 'dress', leaveOut: 'no jacket, trousers underneath or shoes' },
+  jumpsuit: { noun: 'jumpsuit', leaveOut: 'no jacket, top over it or shoes' },
+};
+
+/** The sentence asking for this one piece only; empty for multi-piece outfits. */
+export function singlePieceNote(garmentType: string | null | undefined, hasStyleImages: boolean): string {
+  const piece = SINGLE_PIECES[(garmentType ?? '').trim().toLowerCase()];
+  if (!piece) return '';
+  const only = `Show ONLY the ${piece.noun}, on its own, with ${piece.leaveOut}.`;
+  return hasStyleImages
+    ? `${only} If a style reference shows a whole outfit, take only the ${piece.noun} from it and leave out everything else.`
+    : only;
+}

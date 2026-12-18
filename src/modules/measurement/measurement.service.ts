@@ -17,7 +17,7 @@ import { PlatformService } from '../platform/platform.service';
 import { GenerateOutfitRequestDto } from './dto/generate-outfit.dto';
 import { buildMetadataFromConfig } from './util/metadata-builder';
 import { buildPrompt } from './util/constructionBuilder';
-import { orderGenerationImages } from './util/generation-images';
+import { orderGenerationImages, singlePieceNote } from './util/generation-images';
 import { StyleLibraryService } from '../style-library/style-library.service';
 import { VideoPipelineSwaggerDto } from './dto/video-pipeline.dto';
 import { applyBodyShape, hasBodyShape } from './body-shape';
@@ -95,7 +95,11 @@ export class MeasurementService {
       const allReferenceUrls = images.urls;
       metadataObj.image_roles = images.roles;
       const metadataJson = JSON.stringify(metadataObj);
-      const prompt = buildPrompt(user_prompt, images.note);
+      const pieceNote = singlePieceNote(
+        config.garmentType,
+        images.roles.some((r) => r.role === 'style'),
+      );
+      const prompt = buildPrompt(user_prompt, [images.note, pieceNote].filter(Boolean).join(' '));
 
       // Download all reference images and convert to blob for Gradio
       let imageUploads: any[] = [];
