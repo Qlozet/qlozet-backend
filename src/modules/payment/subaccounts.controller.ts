@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Controller,
+  Get,
   Param,
   Post,
   Query,
@@ -30,6 +31,17 @@ import { SubaccountService } from './subaccounts.service';
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class SubaccountsController {
   constructor(private readonly subaccounts: SubaccountService) {}
+
+  @Get('readiness')
+  @Roles(UserType.PLATFORM)
+  @ApiOperation({
+    summary: 'How many stores could still sell in split mode',
+    description:
+      "Of the stores that can sell now (approved or verified, active): `ready` have a working Flutterwave subaccount, `backup_ready` also have Paystack's. The rest would stop taking orders in split mode; `stores` lists up to 50 of them with the reason (no_bank, setup_failed, waiting). Also returns the current `settlement_mode`.",
+  })
+  async readiness() {
+    return this.subaccounts.readiness();
+  }
 
   @Post('sync')
   @Roles(UserType.PLATFORM)

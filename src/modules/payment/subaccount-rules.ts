@@ -68,3 +68,70 @@ export function overDebtLimit(
   if (!(cap > 0)) return false;
   return owed > cap;
 }
+
+/** One store as the split readiness check sees it. */
+export interface ReadinessStore {
+  _id: unknown;
+  business_name?: string | null;
+  payout_account_number?: string | null;
+  payout_bank_code?: string | null;
+  split_ready?: boolean | null;
+  split_backup_ready?: boolean | null;
+  subaccount_error?: string | null;
+}
+
+export type NotReadyReason = 'no_bank' | 'setup_failed' | 'waiting';
+
+/**
+ * Before split mode goes on: of the stores that can sell today, how many
+ * could still be bought from (a working Flutterwave subaccount), how many
+ * also have the Paystack backup, and which ones would stop taking orders,
+ * with why. `limit` caps the listed stores, never the counts.
+ */
+export function summarizeSplitReadiness(stores: ReadinessStore[], limit = 50) {
+  let ready = 0;
+  let backupReady = 0;
+  const counts: Record<NotReadyReason, number> = {
+    no_bank: 0,
+    setup_failed: 0,
+    waiting: 0,
+  };
+  const notReady: {
+    business_id: string;
+    business_name: string;
+    reason: NotReadyReason;
+    error: string | null;
+  }[] = [];
+  for (const s of stores) {
+    if (s.split_ready === true) {
+      ready++;
+      if (s.split_backup_ready === true) backupReady++;
+      continue;
+    }
+    const hasBank = !!(s.payout_account_number && s.payout_bank_code);
+    const reason: NotReadyReason = !hasBank
+      ? 'no_bank'
+      : s.subaccount_error
+        ? 'setup_failed'
+        : 'waiting';
+    counts[reason]++;
+    if (notReady.length < limit) {
+      notReady.push({
+        business_id: String(s._id),
+        business_name: s.business_name || 'Unnamed store',
+        reason,
+        error: reason === 'setup_failed' ? s.subaccount_error || null : null,
+      });
+    }
+  }
+  return {
+    total: stores.length,
+    ready,
+    backup_ready: backupReady,
+    not_ready: stores.length - ready,
+    no_bank: counts.no_bank,
+    setup_failed: counts.setup_failed,
+    waiting: counts.waiting,
+    stores: notReady,
+  };
+}
