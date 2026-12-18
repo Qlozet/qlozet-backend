@@ -18,7 +18,7 @@ export class PublicConfigController {
   @ApiOperation({
     summary: 'Public storefront display config',
     description:
-      'Delivery-estimate transit buffer used by the PDP ("Estimated delivery" range). Add future public display knobs here rather than exposing the settings document.',
+      'Delivery-estimate transit buffer used by the PDP ("Estimated delivery" range), and settlement_mode (wallet|split) so apps pick card-only payments in split mode. Add future public display knobs here rather than exposing the settings document.',
   })
   async getPublicConfig() {
     const s: any = await this.platformService.getSettings();
@@ -40,6 +40,10 @@ export class PublicConfigController {
         // than hardcoding a copy that drifts when an admin retunes them.
         product_image_min_short_edge: s?.product_image_min_short_edge ?? 800,
         product_image_max_mb: s?.product_image_max_mb ?? 10,
+        // 'split' = stores are paid at the sale: shoppers pay by card, buy
+        // tokens by card and can't add money to the wallet. Apps read this to
+        // pick the card path instead of waiting for a refusal.
+        settlement_mode: s?.settlement_mode === 'split' ? 'split' : 'wallet',
       },
     };
   }
