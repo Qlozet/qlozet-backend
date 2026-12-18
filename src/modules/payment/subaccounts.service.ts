@@ -15,6 +15,7 @@ import {
   SubaccountStatus,
   defaultCommissionPercent,
   subaccountKey,
+  summarizeSplitReadiness,
 } from './subaccount-rules';
 
 const PAYSTACK_BASE = 'https://api.paystack.co';
@@ -283,6 +284,32 @@ export class SubaccountService {
       .sort({ subaccount_attempted_at: 1 })
       .limit(limit)
       .lean();
+  }
+
+  /**
+   * Before switching split mode on: of the stores that can sell now
+   * (approved or verified, not switched off), how many have working
+   * subaccounts, and which would stop taking orders. Read-only.
+   */
+  async readiness() {
+    const [stores, settings] = await Promise.all([
+      this.businessModel
+        .find({
+          status: { $in: ['approved', 'verified'] },
+          is_active: { $ne: false },
+        })
+        .select(
+          'business_name payout_account_number payout_bank_code split_ready split_backup_ready subaccount_error',
+        )
+        .sort({ business_name: 1 })
+        .lean(),
+      this.platformService.getSettings(),
+    ]);
+    return {
+      settlement_mode:
+        (settings as any)?.settlement_mode === 'split' ? 'split' : 'wallet',
+      ...summarizeSplitReadiness(stores as any[]),
+    };
   }
 
   /** Set up (or repair) up to `limit` stores now. For the admin console. */
