@@ -41,6 +41,7 @@ describe('resolveConsoleCell', () => {
   it('files money under payments even when it hangs off a vendor or customer', () => {
     expect(cell('GET', '/api/admin/businesses/abc/wallet')).toEqual({ resource: 'payments', action: 'view' });
     expect(cell('GET', '/api/admin/businesses/abc/transactions')).toEqual({ resource: 'payments', action: 'view' });
+    expect(cell('GET', '/api/admin/businesses/abc/statement')).toEqual({ resource: 'payments', action: 'view' });
     expect(cell('GET', '/api/admin/customer/abc/transactions')).toEqual({ resource: 'payments', action: 'view' });
     expect(cell('GET', '/api/transactions/vendor')).toEqual({ resource: 'payments', action: 'view' });
   });

@@ -438,6 +438,21 @@ export class PlatformController {
     return this.walletsService.getAdminVendorWallet(id);
   }
 
+  @Roles(UserType.PLATFORM)
+  @Get('businesses/:id/statement')
+  @ApiOperation({
+    summary: "One vendor's earnings statement (admin)",
+    description: 'The same statement the vendor sees (GET /wallets/statement), for the store in the path.',
+  })
+  @ApiParam({ name: 'id', description: 'Business id', type: String })
+  async getBusinessStatement(
+    @Param('id') id: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    return this.walletsService.vendorStatement(id, { from, to });
+  }
+
   @Get('businesses/:id/transactions')
   @ApiOperation({
     summary: 'Get one vendor’s transactions (admin)',

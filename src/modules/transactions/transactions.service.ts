@@ -518,6 +518,19 @@ export class TransactionService {
     return updated;
   }
 
+  /** Settled history of one wallet between two dates, newest first. */
+  async walletHistoryBetween(walletId: string, from: Date, to: Date) {
+    return this.transactionModel
+      .find({
+        ...ObjectIdUtils.refMatch('wallet', walletId),
+        status: TransactionStatus.SUCCESS,
+        createdAt: { $gte: from, $lte: to },
+      })
+      .sort({ createdAt: -1 })
+      .limit(1000)
+      .lean();
+  }
+
   /** A shopper's REFUND rows (not stores' claw-backs), newest first. */
   async refundsForCustomer(customerId: string, skip: number, limit: number) {
     const filter = {

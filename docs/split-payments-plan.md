@@ -395,6 +395,24 @@ before it recovers them. Add an admin balance check + alert.
 - Update the mobile-handoff guides, feature sheet and the go-live reset
   runbook (new fields: subaccount ids, `owed_reserved`, `settlement`).
 
+**Built so far (branch `feat/split-statement`):**
+
+- `GET /wallets/statement?from&to` (vendor owner / operations / data analyst)
+  and `GET /admin/businesses/:id/statement`: sales with gross, commission,
+  earned and `paid_via` (bank at the sale / wallet / pending), money taken
+  back, debt recovered, payouts and top-ups, newest first; period totals;
+  `owed { amount, being_recovered, limit }`; `settlement_mode` so the console
+  knows which page to show. Pure builder: `business/earnings-statement.ts`.
+- Admin vendor wallet also returns `owed_reserved`.
+- Vendor agreement draft for split payments:
+  `business/agreements/vendor-agreement-split-draft.ts`, clauses 7 to 10 and
+  16 rewritten. NOT in force: it goes live (versioned with that day's date)
+  when split mode is switched on, after a lawyer reads it.
+- Kept on purpose: `releaseFunds`, `scheduleUndatedEarnings`, withdrawals and
+  the 14-day date. Split mode still has wallet earnings (the held-back part a
+  split can't carry, orders paid from an existing wallet balance), and these
+  pay them. Remove only once those are paid by transfer instead.
+
 ---
 
 ## 9. Later

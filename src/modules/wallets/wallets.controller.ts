@@ -125,6 +125,20 @@ export class WalletsController {
     return result;
   }
 
+  // The store's earnings statement (the vendor console's money page).
+  @Roles(UserType.VENDOR)
+  @VendorRoles(VendorRole.OWNER, VendorRole.OPERATIONS, VendorRole.DATA_ANALYST)
+  @Get('statement')
+  @ApiOperation({
+    summary: "The store's earnings statement",
+    description:
+      'Each sale (gross, commission, earned, and `paid_via`: bank at the sale, wallet, or pending), money taken back for refunds, debt recovered from sales, payouts and top-ups, newest first; with period totals and what the store owes. `from`/`to` are YYYY-MM-DD (default last 30 days, at most 92).',
+  })
+  async statement(@Req() req: any, @Query('from') from?: string, @Query('to') to?: string) {
+    const business = req.business?._id?.toString() || req.business?.id;
+    return this.walletsService.vendorStatement(business, { from, to });
+  }
+
   // A shopper's refunds and where each went (the shop's "Refunds" screen).
   @Roles(UserType.CUSTOMER)
   @Get('refunds')

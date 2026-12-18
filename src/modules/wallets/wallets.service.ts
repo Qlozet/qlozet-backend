@@ -23,6 +23,7 @@ import {
 } from '../platform/schema/platformSettings.schema';
 import { ObjectIdUtils } from '../../common/utils/objectId.utils';
 import { StripeProvider } from '../payment-providers/stripe.provider';
+import { buildStatementLines, statementTotals } from '../business/earnings-statement';
 
 /** What refundToCard did; null from it means the order was not paid by a card we refund to. */
 export interface CardRefundOutcome {
@@ -196,6 +197,68 @@ export class WalletsService {
       created_at: r.createdAt,
     }));
     return { items, total, page: Math.max(1, Number(page) || 1), size: take };
+  }
+
+  /**
+   * A store's earnings statement for a period (default the last 30 days, at
+   * most 92): each sale and how it was paid, and everything taken back or
+   * paid out, with what the store owes now.
+   */
+  async vendorStatement(businessId: string, opts: { from?: string; to?: string } = {}) {
+    const DAY = 86_400_000;
+    const to = opts.to ? new Date(opts.to) : new Date();
+    if (opts.to && /^\d{4}-\d{2}-\d{2}$/.test(opts.to)) to.setUTCHours(23, 59, 59, 999);
+    let from = opts.from ? new Date(opts.from) : new Date(to.getTime() - 30 * DAY);
+    if (isNaN(to.getTime()) || isNaN(from.getTime())) {
+      throw new BadRequestException('Dates must look like 2026-12-01.');
+    }
+    if (to.getTime() - from.getTime() > 92 * DAY) from = new Date(to.getTime() - 92 * DAY);
+    const range = { $gte: from, $lte: to };
+
+    const wallet: any = await this.walletModel
+      .findOne(ObjectIdUtils.refMatch('business', businessId))
+      .lean();
+    const [earnings, txs, settings] = await Promise.all([
+      this.businessEarningsModel
+        .find({ ...ObjectIdUtils.refMatch('business', businessId), createdAt: range })
+        .sort({ createdAt: -1 })
+        .limit(1000)
+        .lean(),
+      wallet
+        ? this.transactionService.walletHistoryBetween(String(wallet._id), from, to)
+        : Promise.resolve([] as any[]),
+      this.platformSettingsModel.findOne().select('settlement_mode split_debt_limit').lean(),
+    ]);
+
+    const orderIds = [...new Set((earnings as any[]).map((e) => String(e.order)).filter(Boolean))];
+    const Order = (this.walletModel as any).db?.models?.['Order'];
+    const orders: any[] =
+      Order && orderIds.length
+        ? await Order.find({ _id: { $in: orderIds } }).select('reference').lean()
+        : [];
+    const refs = new Map(orders.map((o) => [String(o._id), o.reference]));
+
+    const lines = buildStatementLines(earnings as any[], txs as any[], refs);
+    const owed = Number(wallet?.owed_balance) || 0;
+    const reserved = Number(wallet?.owed_reserved) || 0;
+    return {
+      period: { from: from.toISOString(), to: to.toISOString() },
+      settlement_mode: (settings as any)?.settlement_mode ?? 'wallet',
+      totals: statementTotals(lines),
+      wallet: {
+        // Held by Qlozet: part of a sale the split couldn't carry, or a sale
+        // paid the old way. Paid out as before.
+        balance: Number(wallet?.balance) || 0,
+        pending_balance: Number(wallet?.pending_balance) || 0,
+      },
+      owed: {
+        amount: Math.round((owed + reserved) * 100) / 100,
+        // Already set aside from a payment that is going through now.
+        being_recovered: reserved,
+        limit: Number((settings as any)?.split_debt_limit ?? 50000),
+      },
+      lines,
+    };
   }
 
   // Credit wallet after successful funding
@@ -788,6 +851,8 @@ export class WalletsService {
       balance,
       pending_balance: pending,
       owed_balance: owed,
+      // Set aside from a split payment going through now (phase 3).
+      owed_reserved: Number(wallet?.owed_reserved ?? 0),
       // Nothing is held back for open returns or disputes (Paystack: no
       // conditional holds, see business/settlement.ts). Kept at 0 for the
       // admin panel. Owed money is a debt, not a hold: it blocks withdrawals
