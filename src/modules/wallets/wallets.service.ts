@@ -116,6 +116,15 @@ export class WalletsService {
     customerId?: string,
     businessId?: string,
   ) {
+    // Split payments: shoppers pay each order by card and refunds go back to
+    // the card, so there is nothing to top up for (and money waiting in a
+    // wallet to pay stores is what we may not hold). Stores still top up, to
+    // pay what they owe.
+    if (!businessId && (await this.splitModeOn())) {
+      throw new BadRequestException(
+        'Adding money to your wallet is no longer available. Pay by card at checkout, and buy tokens by card from the token packs.',
+      );
+    }
     const wallet = await this.getOrCreateWallet({ business: businessId, customer: customerId });
 
     const transaction = await this.transactionService.create({
@@ -140,6 +149,53 @@ export class WalletsService {
       ...result.data,
       authorization_url: result.data?.paymentUrl,
     };
+  }
+
+  private async splitModeOn(): Promise<boolean> {
+    try {
+      const s: any = await this.platformSettingsModel.findOne().select('settlement_mode').lean();
+      return s?.settlement_mode === 'split';
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * A shopper's refunds, newest first, with where each one went: back to the
+   * card, to the wallet, or waiting to be paid by bank transfer.
+   */
+  async customerRefunds(customerId: string, page = 1, size = 20) {
+    const take = Math.min(Math.max(1, Number(size) || 20), 50);
+    const skip = (Math.max(1, Number(page) || 1) - 1) * take;
+    const { rows, total } = await this.transactionService.refundsForCustomer(customerId, skip, take);
+    const destination = (r: any): 'card' | 'wallet' | 'bank_transfer' => {
+      const t = r.metadata?.refund_type;
+      if (t === 'naira_card' || t === 'stripe_card') return 'card';
+      if (t === 'bank_transfer') return 'bank_transfer';
+      return 'wallet';
+    };
+    const items = rows.map((r: any) => ({
+      reference: r.reference,
+      order_reference: r.metadata?.order_reference ?? null,
+      amount: r.amount,
+      currency: 'NGN',
+      destination: destination(r),
+      status:
+        destination(r) === 'bank_transfer' && r.status === TransactionStatus.PENDING
+          ? 'waiting_for_transfer'
+          : r.status === TransactionStatus.SUCCESS
+            ? 'refunded'
+            : r.status,
+      // Stripe refunds: what came back to the card in the paid currency.
+      card_amount:
+        r.metadata?.refund_type === 'stripe_card'
+          ? { currency: r.metadata?.charge_currency, minor: r.metadata?.refund_amount_minor }
+          : null,
+      reason: r.metadata?.reason ?? null,
+      description: r.description ?? null,
+      created_at: r.createdAt,
+    }));
+    return { items, total, page: Math.max(1, Number(page) || 1), size: take };
   }
 
   // Credit wallet after successful funding

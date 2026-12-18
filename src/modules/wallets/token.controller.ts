@@ -6,6 +6,8 @@ import {
   Get,
   UseGuards,
   Req,
+  Param,
+  BadRequestException,
 } from '@nestjs/common';
 import { TokenService } from './token.service';
 import { PurchaseDto } from './dto/token.dto';
@@ -40,6 +42,36 @@ export class TokenController {
   @ApiOperation({ summary: 'Token packs on sale (admin-set), with how many AI designs each covers' })
   async packs() {
     return this.service.packs();
+  }
+
+  @Post('customer/checkout')
+  @ApiOperation({
+    summary: 'Buy a token pack by card',
+    description:
+      'Starts a card payment for the pack. Send the person to `authorization_url`; on return call GET /token/checkout/:reference. Tokens land once the payment is confirmed.',
+  })
+  async customerCheckout(@Body() dto: PurchaseDto, @Req() req: any) {
+    if (!dto.pack_id) throw new BadRequestException('Choose a token pack.');
+    return this.service.startCardPurchase(dto.pack_id, { customer: req.user.id }, req.user.email);
+  }
+
+  @Roles(UserType.VENDOR)
+  @VendorRoles(VendorRole.OWNER)
+  @Post('vendor/checkout')
+  @ApiOperation({ summary: 'Buy a token pack by card for the store' })
+  async vendorCheckout(@Body() dto: PurchaseDto, @Req() req: any) {
+    if (!dto.pack_id) throw new BadRequestException('Choose a token pack.');
+    return this.service.startCardPurchase(dto.pack_id, { business: req.business.id }, req.user.email);
+  }
+
+  @Roles(UserType.VENDOR, UserType.CUSTOMER)
+  @Get('checkout/:reference')
+  @ApiOperation({ summary: 'Check a card token purchase and give the tokens once it is paid' })
+  async checkoutStatus(@Param('reference') reference: string, @Req() req: any) {
+    return this.service.confirmCardPurchase(reference, {
+      customer: req.business ? undefined : req.user?.id,
+      business: req.business?.id,
+    });
   }
 
   @Post('customer/purchase')
