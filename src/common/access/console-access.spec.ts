@@ -48,6 +48,7 @@ describe('resolveConsoleCell', () => {
 
   it('setting up store payment accounts is editing payments', () => {
     expect(cell('POST', '/api/admin/payments/subaccounts/sync')).toEqual({ resource: 'payments', action: 'edit' });
+    expect(cell('GET', '/api/admin/payments/subaccounts/readiness')).toEqual({ resource: 'payments', action: 'view' });
     expect(cell('POST', '/api/admin/payments/subaccounts/abc/sync')).toEqual({ resource: 'payments', action: 'edit' });
   });
 

@@ -52,6 +52,8 @@ const RULES: Rule[] = [
   { test: /^\/admin\/me\/overview$/, resource: 'dashboard' },
   { test: /^\/admin\/businesses\/[^/]+\/(wallet|transactions|statement)$/, resource: 'payments' },
   // Split-payment subaccount setup (payment/subaccounts.controller.ts).
+  // Reading readiness is a view; setting stores up is an edit.
+  { test: /^\/admin\/payments\/subaccounts\/readiness$/, resource: 'payments', methods: ['GET', 'HEAD'] },
   { test: /^\/admin\/payments\/subaccounts(\/|$)/, resource: 'payments', action: 'edit' },
   // Refunds held for a bank transfer (wallets/manual-refunds.controller.ts).
   { test: /^\/admin\/payments\/refunds(\/|$)/, resource: 'payments' },
