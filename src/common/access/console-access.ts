@@ -50,7 +50,7 @@ const RULES: Rule[] = [
   // ── The console's own routes (platform controller) ──
   { test: /^\/admin\/dashboard(\/|$)/, resource: 'dashboard' },
   { test: /^\/admin\/me\/overview$/, resource: 'dashboard' },
-  { test: /^\/admin\/businesses\/[^/]+\/(wallet|transactions)$/, resource: 'payments' },
+  { test: /^\/admin\/businesses\/[^/]+\/(wallet|transactions|statement)$/, resource: 'payments' },
   // Split-payment subaccount setup (payment/subaccounts.controller.ts).
   { test: /^\/admin\/payments\/subaccounts(\/|$)/, resource: 'payments', action: 'edit' },
   // Refunds held for a bank transfer (wallets/manual-refunds.controller.ts).
