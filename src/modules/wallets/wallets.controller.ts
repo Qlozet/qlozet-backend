@@ -125,6 +125,18 @@ export class WalletsController {
     return result;
   }
 
+  // A shopper's refunds and where each went (the shop's "Refunds" screen).
+  @Roles(UserType.CUSTOMER)
+  @Get('refunds')
+  @ApiOperation({
+    summary: "The shopper's refunds, newest first",
+    description:
+      "Each item says where the money went: `card` (back to the card paid with), `wallet`, or `bank_transfer` (status `waiting_for_transfer` until Qlozet pays it).",
+  })
+  async refunds(@Req() req: any, @Query('page') page?: string, @Query('size') size?: string) {
+    return this.walletsService.customerRefunds(req.user.id, Number(page) || 1, Number(size) || 20);
+  }
+
   // Get wallet balance
   @Roles(UserType.CUSTOMER, UserType.VENDOR)
   // For a vendor team, the shop's money is for the people who run it; a

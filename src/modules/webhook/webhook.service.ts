@@ -380,6 +380,24 @@ export class WebhookService {
       };
     }
 
+    // A token pack bought by card: give the tokens (once; the return page
+    // also tries).
+    if (transaction.channel === 'token_purchase') {
+      await this.tokenService
+        .creditCardPurchase(transaction)
+        .then((done) => {
+          if (done) {
+            transaction.metadata = { ...(transaction.metadata as any), tokens_credited: true };
+          }
+        })
+        .catch((error: any) =>
+          this.logger.error(
+            `Failed to credit tokens for ${transaction.reference}: ${error?.message}`,
+            error?.stack,
+          ),
+        );
+    }
+
     const isCheckoutOrder =
       transaction.channel === 'checkout' &&
       transaction.order != null;
@@ -836,6 +854,20 @@ export class WebhookService {
       await this.handleChargeSuccess(transaction);
       await transaction.save();
       return { success: true, status: 'success' };
+    }
+
+    // A token pack bought by card: confirm with the provider if needed, then
+    // give the tokens once.
+    if (transaction.channel === 'token_purchase') {
+      if (transaction.status !== TransactionStatus.SUCCESS) {
+        await this.nairaGateway.verify(reference).catch((e: any) =>
+          this.logger.error(`[VerifyAndFinalize] Token purchase verify failed for ${reference}: ${e?.message}`),
+        );
+      }
+      const buy = await this.transactionService.findByReference(reference);
+      if (buy.status !== TransactionStatus.SUCCESS) return { success: false, status: buy.status };
+      const credited = await this.tokenService.creditCardPurchase(buy);
+      return { success: credited || (buy.metadata as any)?.tokens_credited === true, status: 'success' };
     }
 
     if (
