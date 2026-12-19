@@ -54,7 +54,7 @@ export const NEED_KEYS: Record<NeedId, string[]> = {
   waist: ['waist', 'belly_waist'],
   hip: ['hip', 'hips'],
   shoulder: ['shoulder_width', 'shoulder_breadth', 'shoulder'],
-  sleeve: ['sleeve_length', 'arm_length'],
+  sleeve: ['shoulder_to_wrist', 'sleeve_length', 'arm_length'],
   // A top's length is cut from the torso or the height.
   top_length: ['nape_to_waist', 'shoulder_to_crotch', 'front_length', 'back_length', 'height'],
   torso: ['shoulder_to_crotch', 'nape_to_waist'],

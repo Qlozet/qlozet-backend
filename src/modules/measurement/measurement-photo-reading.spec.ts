@@ -30,7 +30,7 @@ describe('reading a measurement book photo', () => {
                 clear: true,
               },
               {
-                field: 'sleeve_length',
+                field: 'shoulder_to_wrist',
                 value: 25,
                 written_as: 'Sl 25',
                 clear: false,
@@ -50,7 +50,12 @@ describe('reading a measurement book photo', () => {
       clear: true,
     });
     expect(p.values.shoulder_width?.value_cm).toBe(47);
-    expect(p.values.sleeve_length?.clear).toBe(false);
+    expect(p.values.shoulder_to_wrist).toEqual({
+      value_cm: 63.5,
+      written_as: 'Sl 25',
+      clear: false,
+    });
+    expect(p.values.sleeve_length).toBeUndefined();
     expect(p.unmatched).toEqual(['TL 30']);
     expect(p.unit_guessed).toBe(false);
   });

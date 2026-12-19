@@ -32,6 +32,7 @@ export const CORE_FIELDS = [
 /** Tailoring points a measurement book often has (shop TAILORING_LABELS). */
 export const TAILORING_FIELDS = [
   'shoulder_width',
+  'shoulder_to_wrist',
   'sleeve_length',
   'neck',
   'knee',
@@ -53,6 +54,7 @@ const LENGTHS = new Set<string>([
   'leg_length',
   'shoulder_to_crotch',
   'shoulder_width',
+  'shoulder_to_wrist',
   'sleeve_length',
   'inseam',
   'outseam',
@@ -114,7 +116,8 @@ Fields and the shorthand tailors use for them:
 - shoulder_width: Sh, Shd, Shoulder (tailors measure seam to seam: always this field, never shoulder_breadth).
 - across_back: Back, Across back, AB.
 - nape_to_waist: Back length, Nape to waist.
-- sleeve_length: Sl, SL, Sleeve, Long sleeve (shoulder to wrist on a sleeve). A short-sleeve length goes in unmatched.
+- shoulder_to_wrist: Sl, SL, Sleeve, Long sleeve (tailors measure a sleeve from the shoulder to the wrist: always this field unless the page says it starts at the neck). A short-sleeve length goes in unmatched.
+- sleeve_length: only when the page says the sleeve is measured from the neck or centre back to the wrist.
 - arm_length: Arm length, only when written as a body length.
 - bicep: RS, R/S, Round sleeve, Arm (round), Biceps, RA.
 - forearm: Forearm, Elbow round.
