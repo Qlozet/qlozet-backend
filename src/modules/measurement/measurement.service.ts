@@ -20,6 +20,7 @@ import { buildPrompt } from './util/constructionBuilder';
 import { orderGenerationImages, singlePieceNote } from './util/generation-images';
 import { StyleLibraryService } from '../style-library/style-library.service';
 import { VideoPipelineSwaggerDto } from './dto/video-pipeline.dto';
+import { correctPrediction } from './body-corrections';
 import { applyBodyShape, hasBodyShape } from './body-shape';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -287,13 +288,18 @@ export class MeasurementService {
     }
   }
 
+  /** A prediction ready to use: read off the Space's outputs, short parts corrected. */
+  private async extractPrediction(data: any, fallbackIndex: number): Promise<any> {
+    return correctPrediction(await this.readPrediction(data, fallbackIndex));
+  }
+
   /**
    * Resolve a Gradio prediction result to the rich { cm, in, derived } JSON.
    * The Space returns it as a downloadable FILE component ({path, url}), not
    * an inline object — so it has to be fetched (with auth: private Space) and
    * parsed. Falls back to the output at `fallbackIndex` (the DataFrame).
    */
-  private async extractPrediction(
+  private async readPrediction(
     data: any,
     fallbackIndex: number,
   ): Promise<any> {

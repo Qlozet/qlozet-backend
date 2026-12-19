@@ -25,7 +25,7 @@ import { UserService } from '../ums/services/users.service';
 export const MEASUREMENT_KEYS = [
   'chest', 'waist', 'hip', 'shoulder_breadth', 'arm_length', 'leg_length',
   'bicep', 'forearm', 'thigh', 'calf', 'wrist', 'ankle', 'height',
-  'shoulder_to_crotch', 'inseam', 'outseam', 'sleeve_length', 'nape_to_waist',
+  'shoulder_to_crotch', 'inseam', 'outseam', 'sleeve_length', 'shoulder_to_wrist', 'nape_to_waist',
   'neck', 'neck_base', 'knee', 'mid_thigh', 'lower_thigh', 'belly_waist',
   'top_hip', 'under_bust', 'waist_height', 'ankle_height', 'neck_height',
   'shoulder_width', 'across_back',
