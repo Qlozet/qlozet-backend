@@ -85,7 +85,10 @@ export class MeasurementInputDto {
   // order snapshot copies them wholesale so vendors sew from real numbers.
   @ApiPropertyOptional({ example: 70.9 }) @IsOptional() @IsNumber() @IsPositive() inseam?: number;
   @ApiPropertyOptional({ example: 112.3 }) @IsOptional() @IsNumber() @IsPositive() outseam?: number;
+  // Centre back of the neck to the wrist. A tailor's sleeve from the shoulder
+  // is shoulder_to_wrist: about 20 cm less, never mix the two.
   @ApiPropertyOptional({ example: 82.1 }) @IsOptional() @IsNumber() @IsPositive() sleeve_length?: number;
+  @ApiPropertyOptional({ example: 61 }) @IsOptional() @IsNumber() @IsPositive() shoulder_to_wrist?: number;
   @ApiPropertyOptional({ example: 39.7 }) @IsOptional() @IsNumber() @IsPositive() nape_to_waist?: number;
   @ApiPropertyOptional({ example: 47.4 }) @IsOptional() @IsNumber() @IsPositive() neck?: number;
   @ApiPropertyOptional({ example: 52.4 }) @IsOptional() @IsNumber() @IsPositive() neck_base?: number;
